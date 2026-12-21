@@ -81,7 +81,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const send = (code, obj, extra = {}) => {
-    res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*',
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': req.headers.origin || '*', 'Access-Control-Allow-Credentials': 'true', 'Vary': 'Origin',
       'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Filename,If-None-Match',
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
       'Access-Control-Expose-Headers': 'X-State-Updated-At', 'Cache-Control': 'no-store', ...extra });
@@ -246,7 +246,7 @@ const server = http.createServer(async (req, res) => {
     const up = /^\/api\/uploads\/(.+)$/.exec(path);
     if (up && db.uploads[up[1]]) {
       const f = db.uploads[up[1]];
-      res.writeHead(200, { 'Content-Type': f.type, 'Access-Control-Allow-Origin': '*' });
+      res.writeHead(200, { 'Content-Type': f.type, 'Access-Control-Allow-Origin': req.headers.origin || '*', 'Access-Control-Allow-Credentials': 'true' });
       return res.end(Buffer.from(f.data, 'base64'));
     }
     if (path === '/api/events') { // SSE mínimo: heartbeat
