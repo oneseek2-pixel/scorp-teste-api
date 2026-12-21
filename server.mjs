@@ -209,7 +209,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === '/api/auth/profile' && req.method === 'PATCH') {
       if (!me) return send(401, { error: 'Não autenticado.' });
-      for (const k of ['name','bio','avatar','banner','location','website']) if (typeof body[k] === 'string') me[k] = body[k];
+      for (const k of ['name','bio','avatar','banner','location','website','birthDate']) if (typeof body[k] === 'string') me[k] = body[k];
       syncUserIntoState(me); save(); return send(200, { ok: true, user: pubUser(me) });
     }
     if (path === '/api/auth/username' && req.method === 'PATCH') {
