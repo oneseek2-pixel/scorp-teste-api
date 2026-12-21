@@ -8,3 +8,7 @@ services:
     envVars:
       - key: DATA_FILE
         value: /tmp/scorp-test-data.json
+      - key: GITHUB_DATA_REPO
+        value: oneseek2-pixel/scorp-teste-data
+      - key: GITHUB_TOKEN
+        sync: false

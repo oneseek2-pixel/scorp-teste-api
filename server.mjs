@@ -1,6 +1,12 @@
 // Scørp TEST API — reescrita mínima a partir do contrato do bundle.
-// Ambiente de teste descartável: contas/posts daqui NÃO vão para produção.
-// Zero dependências. Banco: arquivo JSON (DATA_FILE). Senhas: scrypt.
+// Ambiente de teste: contas/posts daqui NÃO vão para produção.
+// Zero dependências. Senhas: scrypt.
+// PERSISTÊNCIA (v3): o disco do Render free é efêmero (/tmp some no reinício,
+// foi isso que fez app e site parecerem desconectados). Com as envs abaixo o
+// banco inteiro é salvo fora do Render e recarregado na subida:
+//   GITHUB_TOKEN + GITHUB_DATA_REPO=oneseek2-pixel/scorp-teste-data (repo PRIVADO)
+//   ou SUPABASE_URL + SUPABASE_SERVICE_KEY (tabela scorp_test_kv, ver supabase.sql)
+// Sem env, cai no arquivo local DATA_FILE (descartável, como antes).
 import http from 'node:http';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -20,10 +26,75 @@ const emptyState = () => ({
   userPreferences: {}, liveStudio: {},
 });
 
+const GH_TOKEN = process.env.GITHUB_TOKEN || '';
+const GH_REPO = process.env.GITHUB_DATA_REPO || ''; // ex.: oneseek2-pixel/scorp-teste-data (PRIVADO)
+const GH_PATH = process.env.GITHUB_DATA_PATH || 'db.json';
+const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || '';
+const PERSIST = GH_TOKEN && GH_REPO ? 'github' : (SB_URL && SB_KEY ? 'supabase' : 'arquivo-local-descartavel');
+let persistError = null, lastPersistAt = null;
+
 let db;
 try { db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
 catch { db = { accounts: [], sessions: {}, state: emptyState(), updatedAt: new Date().toISOString(), uploads: {} }; }
-const save = () => { db.updatedAt = new Date().toISOString(); fs.writeFileSync(DATA_FILE, JSON.stringify(db)); };
+if (!db.state) db.state = emptyState();
+db.accounts = db.accounts || []; db.sessions = db.sessions || {}; db.uploads = db.uploads || {};
+
+async function ghLoad() {
+  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}`,
+    { headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'scorp-teste-api' } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`GitHub load ${r.status}`);
+  const j = await r.json();
+  return { sha: j.sha, data: JSON.parse(Buffer.from(j.content, 'base64').toString('utf8')) };
+}
+let ghSha = null;
+async function ghSave() {
+  const body = { message: 'scorp teste: persistir banco', content: Buffer.from(JSON.stringify(db)).toString('base64'),
+    ...(ghSha ? { sha: ghSha } : {}) };
+  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}`,
+    { method: 'PUT', headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'scorp-teste-api', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) });
+  if (r.status === 409 || r.status === 422) { const cur = await ghLoad(); ghSha = cur?.sha || null; return ghSave(); }
+  if (!r.ok) throw new Error(`GitHub save ${r.status}`);
+  ghSha = (await r.json()).content?.sha || ghSha;
+}
+async function sbLoad() {
+  const r = await fetch(`${SB_URL}/rest/v1/scorp_test_kv?id=eq.main&select=data`,
+    { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+  if (!r.ok) throw new Error(`Supabase load ${r.status}`);
+  const rows = await r.json();
+  return rows[0]?.data || null;
+}
+async function sbSave() {
+  const r = await fetch(`${SB_URL}/rest/v1/scorp_test_kv`, { method: 'POST',
+    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates' },
+    body: JSON.stringify({ id: 'main', data: db, updated_at: new Date().toISOString() }) });
+  if (!r.ok) throw new Error(`Supabase save ${r.status}`);
+}
+// Carrega o banco persistente ANTES de abrir a porta: reinício não perde nada.
+try {
+  if (PERSIST === 'github') { const got = await ghLoad(); if (got?.data?.accounts) { db = got.data; ghSha = got.sha; } }
+  else if (PERSIST === 'supabase') { const got = await sbLoad(); if (got?.accounts) db = got; }
+  db.state = { ...emptyState(), ...(db.state || {}) };
+  db.accounts = db.accounts || []; db.sessions = db.sessions || {}; db.uploads = db.uploads || {};
+  console.log(`persistência: ${PERSIST} · contas=${db.accounts.length} posts=${db.state.posts.length}`);
+} catch (e) { persistError = String(e.message || e); console.error('persistência falhou ao carregar:', persistError); }
+
+let saveTimer = null, saving = false, saveAgain = false;
+async function persistNow() {
+  if (PERSIST === 'arquivo-local-descartavel') return;
+  if (saving) { saveAgain = true; return; }
+  saving = true;
+  try { if (PERSIST === 'github') await ghSave(); else await sbSave();
+    lastPersistAt = new Date().toISOString(); persistError = null; }
+  catch (e) { persistError = String(e.message || e); console.error('persistência falhou ao salvar:', persistError); }
+  finally { saving = false; if (saveAgain) { saveAgain = false; persistNow(); } }
+}
+const save = () => { db.updatedAt = new Date().toISOString();
+  try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch {}
+  clearTimeout(saveTimer); saveTimer = setTimeout(persistNow, 1500); };
 
 const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) =>
   ({ salt, hash: crypto.scryptSync(pw, salt, 64).toString('hex') });
@@ -32,7 +103,7 @@ const checkPw = (pw, a) => crypto.timingSafeEqual(
 const pubUser = (a) => ({
   id: a.id, name: a.name, username: a.username, email: a.email, phone: '',
   bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
-  location: '', website: '', birthDate: '', joinedDate: 'dezembro de 2026',
+  location: a.location || '', website: a.website || '', birthDate: a.birthDate || '', joinedDate: 'dezembro de 2026',
   verified: (a.premiumTier==='premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt)>Date.now()) ? 'blue' : 'none', followersCount: 0, followingCount: 0,
   premiumTier: (a.premiumTier==='premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt)>Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
@@ -54,7 +125,7 @@ function authUser(req) {
   return db.accounts.find(a => a.id === uid) || null;
 }
 const COLLECTIONS = ['posts','users','spaces','communities','lists','conversations','notifications',
-  'creatorSubscriptions','creatorTips','creatorPayouts','drafts','scheduledPosts','bookmarkFolders','trends'];
+  'creatorSubscriptions','creatorTips','creatorPayouts','drafts','scheduledPosts','bookmarkFolders','trends','supportTickets','lgpdRequests','reports'];
 function mergeSync(body) {
   const s = db.state;
   for (const c of COLLECTIONS) {
@@ -96,7 +167,7 @@ const server = http.createServer(async (req, res) => {
     return send(200, { authenticated: true, user: pubUser(a), token, sessionToken: token }); };
 
   try {
-    if (path === '/api/health') return send(200, { ok: true, status: 'test-environment', disposable: true, version: 2, users: db.accounts.length, posts: db.state.posts.length });
+    if (path === '/api/health') return send(200, { ok: true, status: 'test-environment', disposable: true, version: 3, persistence: PERSIST, persistent: PERSIST !== 'arquivo-local-descartavel', persistError, lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
     if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
     if (path === '/api/auth/providers' || path === '/api/security/status')
       return send(200, { providers: [], oauthProviders: [] });
@@ -138,7 +209,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === '/api/auth/profile' && req.method === 'PATCH') {
       if (!me) return send(401, { error: 'Não autenticado.' });
-      for (const k of ['name','bio','avatar','banner']) if (typeof body[k] === 'string') me[k] = body[k];
+      for (const k of ['name','bio','avatar','banner','location','website']) if (typeof body[k] === 'string') me[k] = body[k];
       syncUserIntoState(me); save(); return send(200, { ok: true, user: pubUser(me) });
     }
     if (path === '/api/auth/username' && req.method === 'PATCH') {
