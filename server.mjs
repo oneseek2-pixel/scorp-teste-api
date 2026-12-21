@@ -33,8 +33,8 @@ const pubUser = (a) => ({
   id: a.id, name: a.name, username: a.username, email: a.email, phone: '',
   bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
   location: '', website: '', birthDate: '', joinedDate: 'dezembro de 2026',
-  verified: 'none', followersCount: 0, followingCount: 0,
-  premiumTier: a.premiumTier || 'none', premiumExpiresAt: a.premiumExpiresAt || null,
+  verified: (a.premiumTier==='premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt)>Date.now()) ? 'blue' : 'none', followersCount: 0, followingCount: 0,
+  premiumTier: (a.premiumTier==='premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt)>Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
 });
 function syncUserIntoState(a) {
@@ -96,7 +96,7 @@ const server = http.createServer(async (req, res) => {
     return send(200, { authenticated: true, user: pubUser(a), token, sessionToken: token }); };
 
   try {
-    if (path === '/api/health') return send(200, { ok: true, status: 'test-environment', disposable: true, users: db.accounts.length, posts: db.state.posts.length });
+    if (path === '/api/health') return send(200, { ok: true, status: 'test-environment', disposable: true, version: 2, users: db.accounts.length, posts: db.state.posts.length });
     if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
     if (path === '/api/auth/providers' || path === '/api/security/status')
       return send(200, { providers: [], oauthProviders: [] });
@@ -195,13 +195,53 @@ const server = http.createServer(async (req, res) => {
       return send(200, { friendIds: db.state.closeFriendIds || [] });
     }
     if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
-    if (path === '/api/premium/redeem') return send(400, { error: 'Premium não ativo no ambiente de teste.', codeStatus: 'invalid' });
+    if (path === '/api/premium/redeem' && req.method === 'POST') {
+      if (!me) return send(401, { error: 'Faça login para resgatar o código.', codeStatus: 'invalid' });
+      const CODES = ['SCORP-VIP-2026','SCORP-GOLD-91X','SCORP-ELITE-77K','SCORP-PRIME-42M','SCORP-STAR-88Z','SCORP-FOUNDER-01'];
+      const code = String(body.code || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (!CODES.includes(code)) return send(400, { error: 'Código inválido. Verifique e tente novamente.', codeStatus: 'invalid' });
+      db.premiumUsedCodes = db.premiumUsedCodes || {};
+      const usedBy = db.premiumUsedCodes[code];
+      if (usedBy && usedBy !== me.id) return send(409, { error: 'Este código já foi utilizado e não está mais disponível.', codeStatus: 'already_used' });
+      if (!usedBy) {
+        const now = Date.now();
+        me.premiumTier = 'premium'; me.premiumActivatedAt = new Date(now).toISOString();
+        me.premiumExpiresAt = new Date(now + 30*24*60*60*1000).toISOString(); me.premiumDurationDays = 30;
+        db.premiumUsedCodes[code] = me.id;
+      }
+      syncUserIntoState(me); save();
+      return send(200, { ok: true, codeStatus: usedBy ? 'already_redeemed' : 'redeemed', durationDays: 30, expiresAt: me.premiumExpiresAt, user: pubUser(me) });
+    }
     if (path === '/api/upload' && req.method === 'POST') {
       if (!me) return send(401, { error: 'Não autenticado.' });
-      if (raw.length > 4_000_000) return send(413, { error: 'Arquivo grande demais para o teste.' });
+      if (raw.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
       const id = crypto.randomBytes(10).toString('hex');
       db.uploads[id] = { type: req.headers['content-type'] || 'application/octet-stream', data: raw.toString('base64') };
       save(); return send(200, { url: `/api/uploads/${id}` });
+    }
+    if (path === '/api/upload/chunk/init' && req.method === 'POST') {
+      if (!me) return send(401, { error: 'Não autenticado.' });
+      if (Number(body.totalSize || 0) > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
+      const cid = crypto.randomBytes(10).toString('hex');
+      globalThis.__chunks = globalThis.__chunks || {};
+      globalThis.__chunks[cid] = { parts: [], mime: String(body.mimeType || ''), name: String(body.filename || '') };
+      return send(200, { uploadId: cid, chunkSize: 2 * 1024 * 1024 });
+    }
+    const chM = /^\/api\/upload\/chunk\/([^/]+)\/(\d+)$/.exec(path);
+    if (chM && req.method === 'POST' && globalThis.__chunks && globalThis.__chunks[chM[1]]) {
+      globalThis.__chunks[chM[1]].parts[Number(chM[2])] = raw;
+      return send(200, { ok: true });
+    }
+    const ccM = /^\/api\/upload\/chunk\/([^/]+)\/complete$/.exec(path);
+    if (ccM && req.method === 'POST' && globalThis.__chunks && globalThis.__chunks[ccM[1]]) {
+      const upc = globalThis.__chunks[ccM[1]]; delete globalThis.__chunks[ccM[1]];
+      const buf = Buffer.concat(upc.parts.filter(Boolean));
+      if (buf.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
+      const id = crypto.randomBytes(10).toString('hex');
+      db.uploads[id] = { type: upc.mime || 'application/octet-stream', data: buf.toString('base64') };
+      save();
+      const kind = upc.mime.startsWith('video/') ? 'video' : upc.mime.startsWith('image/') ? 'image' : 'file';
+      return send(200, { url: `/api/uploads/${id}`, kind, mimeType: upc.mime, size: buf.length });
     }
     const up = /^\/api\/uploads\/(.+)$/.exec(path);
     if (up && db.uploads[up[1]]) {
