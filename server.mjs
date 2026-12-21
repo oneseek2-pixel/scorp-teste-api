@@ -316,9 +316,28 @@ const server = http.createServer(async (req, res) => {
     }
     const up = /^\/api\/uploads\/(.+)$/.exec(path);
     if (up && db.uploads[up[1]]) {
+      // Range de verdade: player do app (ExoPlayer/AVPlayer) pede pedaços do
+      // vídeo; sem 206 ele baixa o arquivo inteiro antes de tocar.
       const f = db.uploads[up[1]];
-      res.writeHead(200, { 'Content-Type': f.type, 'Access-Control-Allow-Origin': req.headers.origin || '*', 'Access-Control-Allow-Credentials': 'true' });
-      return res.end(Buffer.from(f.data, 'base64'));
+      const buf = Buffer.from(f.data, 'base64');
+      const base = { 'Content-Type': f.type, 'Accept-Ranges': 'bytes',
+        'Access-Control-Allow-Origin': req.headers.origin || '*',
+        'Access-Control-Allow-Credentials': 'true',
+        'Access-Control-Expose-Headers': 'Content-Range,Accept-Ranges,Content-Length' };
+      const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (m) {
+        let start = m[1] === '' ? Math.max(0, buf.length - Number(m[2] || 0)) : Number(m[1]);
+        let end = m[1] === '' || m[2] === '' ? buf.length - 1 : Math.min(Number(m[2]), buf.length - 1);
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= buf.length) {
+          res.writeHead(416, { ...base, 'Content-Range': `bytes */${buf.length}` });
+          return res.end();
+        }
+        res.writeHead(206, { ...base, 'Content-Range': `bytes ${start}-${end}/${buf.length}`,
+          'Content-Length': end - start + 1 });
+        return res.end(req.method === 'HEAD' ? undefined : buf.subarray(start, end + 1));
+      }
+      res.writeHead(200, { ...base, 'Content-Length': buf.length });
+      return res.end(req.method === 'HEAD' ? undefined : buf);
     }
     if (path === '/api/events') { // SSE mínimo: heartbeat
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
