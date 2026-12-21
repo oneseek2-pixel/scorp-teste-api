@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: scorp-teste-api
+    runtime: node
+    plan: free
+    buildCommand: echo sem build
+    startCommand: node server.mjs
+    envVars:
+      - key: DATA_FILE
+        value: /tmp/scorp-test-data.json
