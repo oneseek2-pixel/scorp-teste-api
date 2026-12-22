@@ -265,6 +265,36 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'PUT') { db.state.closeFriendIds = body.friendIds || []; save(); }
       return send(200, { friendIds: db.state.closeFriendIds || [] });
     }
+    if (path === '/api/tips' && req.method === 'POST') {
+      // S9 — gorjeta para criador (ambiente de teste, sem dinheiro real).
+      if (!me) return send(401, { error: 'Faça login para enviar gorjeta.' });
+      const creator = db.accounts.find(a => a.id === body.creatorId);
+      if (!creator) return send(404, { error: 'Criador não encontrado.' });
+      if (creator.id === me.id) return send(400, { error: 'Você não pode enviar gorjeta para si mesmo.' });
+      const amount = Math.round(Number(body.amountBrl) * 100) / 100;
+      if (!Number.isFinite(amount) || amount < 1 || amount > 5000)
+        return send(400, { error: 'Informe um valor entre R$ 1,00 e R$ 5.000,00.' });
+      const tip = {
+        id: 'tip_' + crypto.randomBytes(8).toString('hex'),
+        creatorId: creator.id, senderId: me.id, amountBrl: amount,
+        note: String(body.note || '').trim().slice(0, 140) || undefined,
+        receiptCode: 'S9-' + Date.now().toString(36).toUpperCase().slice(-4) +
+          crypto.randomBytes(2).toString('hex').toUpperCase(),
+        status: 'recorded', createdAt: new Date().toISOString(),
+      };
+      db.state.creatorTips = [tip, ...(db.state.creatorTips || [])];
+      save();
+      return send(200, { ok: true, tip });
+    }
+    if (path === '/api/tips' && req.method === 'GET') {
+      if (!me) return send(401, { error: 'Não autenticado.' });
+      const tips = (db.state.creatorTips || [])
+        .filter(t => t.creatorId === me.id || t.senderId === me.id);
+      const sum = arr => arr.reduce((a, t) => a + Number(t.amountBrl || 0), 0);
+      return send(200, { tips,
+        receivedBrl: sum(tips.filter(t => t.creatorId === me.id)),
+        sentBrl: sum(tips.filter(t => t.senderId === me.id)) });
+    }
     if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
     if (path === '/api/premium/redeem' && req.method === 'POST') {
       if (!me) return send(401, { error: 'Faça login para resgatar o código.', codeStatus: 'invalid' });
