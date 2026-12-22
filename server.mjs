@@ -30,6 +30,7 @@ const emptyState = () => ({
 const GH_TOKEN = process.env.GITHUB_TOKEN || '';
 const GH_REPO = process.env.GITHUB_DATA_REPO || ''; // ex.: oneseek2-pixel/scorp-teste-data (PRIVADO)
 const GH_PATH = process.env.GITHUB_DATA_PATH || 'db.json';
+const GH_API = (process.env.GITHUB_API_BASE || 'https://api.github.com').replace(/\/$/, '');
 const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || '';
 const PERSIST = GH_TOKEN && GH_REPO ? 'github' : (SB_URL && SB_KEY ? 'supabase' : 'arquivo-local-descartavel');
@@ -42,7 +43,7 @@ if (!db.state) db.state = emptyState();
 db.accounts = db.accounts || []; db.sessions = db.sessions || {}; db.uploads = db.uploads || {};
 
 async function ghLoad() {
-  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}`,
+  const r = await fetch(`${GH_API}/repos/${GH_REPO}/contents/${GH_PATH}`,
     { headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'scorp-teste-api' } });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`GitHub load ${r.status}`);
@@ -50,13 +51,13 @@ async function ghLoad() {
   return { sha: j.sha, data: JSON.parse(Buffer.from(j.content, 'base64').toString('utf8')) };
 }
 let ghSha = null;
-async function ghSave() {
+async function ghSave(attempt = 0) {
   const body = { message: 'scorp teste: persistir banco', content: Buffer.from(JSON.stringify(db)).toString('base64'),
     ...(ghSha ? { sha: ghSha } : {}) };
-  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/${GH_PATH}`,
+  const r = await fetch(`${GH_API}/repos/${GH_REPO}/contents/${GH_PATH}`,
     { method: 'PUT', headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'scorp-teste-api', 'Content-Type': 'application/json' },
       body: JSON.stringify(body) });
-  if (r.status === 409 || r.status === 422) { const cur = await ghLoad(); ghSha = cur?.sha || null; return ghSave(); }
+  if ((r.status === 409 || r.status === 422) && attempt < 3) { const cur = await ghLoad(); ghSha = cur?.sha || null; return ghSave(attempt + 1); }
   if (!r.ok) throw new Error(`GitHub save ${r.status}`);
   ghSha = (await r.json()).content?.sha || ghSha;
 }
@@ -94,7 +95,7 @@ async function persistNow() {
   finally { saving = false; if (saveAgain) { saveAgain = false; persistNow(); } }
 }
 const save = () => { db.updatedAt = new Date().toISOString();
-  try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch {}
+  try { fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(db)); fs.renameSync(DATA_FILE + '.tmp', DATA_FILE); } catch {}
   clearTimeout(saveTimer); saveTimer = setTimeout(persistNow, 1500); };
 
 const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) =>
@@ -115,15 +116,25 @@ function syncUserIntoState(a) {
   const i = db.state.users.findIndex(x => x.id === a.id);
   if (i >= 0) db.state.users[i] = { ...db.state.users[i], ...u }; else db.state.users.push(u);
 }
+const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 function newSession(userId) {
   const token = crypto.randomBytes(32).toString('hex');
-  db.sessions[crypto.createHash('sha256').update(token).digest('hex')] = userId;
+  db.sessions[crypto.createHash('sha256').update(token).digest('hex')] =
+    { userId, createdAt: Date.now() };
   return token;
+}
+function sessionUserId(token) {
+  const key = crypto.createHash('sha256').update(String(token).trim()).digest('hex');
+  const v = db.sessions[key];
+  if (!v) return null;
+  if (typeof v === 'string') return v; // sessão antiga persistida
+  if (Date.now() - (v.createdAt || 0) > SESSION_TTL_MS) { delete db.sessions[key]; return null; }
+  return v.userId;
 }
 function authUser(req) {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
   if (!m) return null;
-  const uid = db.sessions[crypto.createHash('sha256').update(m[1].trim()).digest('hex')];
+  const uid = sessionUserId(m[1]);
   return db.accounts.find(a => a.id === uid) || null;
 }
 const COLLECTIONS = ['posts','users','spaces','communities','lists','conversations','notifications',
@@ -133,7 +144,12 @@ function mergeSync(body) {
   for (const c of COLLECTIONS) {
     if (!Array.isArray(body[c])) continue;
     const map = new Map((s[c] || []).map(x => [x.id, x]));
-    for (const item of body[c]) if (item && item.id) map.set(item.id, { ...map.get(item.id), ...item });
+    for (const item of body[c]) {
+      if (!item || !item.id) continue;
+      // Usuário só existe se tiver conta: sync não cria perfil falso/verificado.
+      if (c === 'users' && !db.accounts.some(a => a.id === item.id)) continue;
+      map.set(item.id, { ...map.get(item.id), ...item });
+    }
     s[c] = [...map.values()];
   }
   if (body.followEdges && typeof body.followEdges === 'object')
@@ -150,26 +166,58 @@ function mergeSync(body) {
   for (const a of db.accounts) syncUserIntoState(a);
 }
 
+// Rate-limit básico em memória (por IP; atrás do Render vale o X-Forwarded-For).
+const rlBuckets = new Map();
+function rateLimited(key, max, windowMs) {
+  const now = Date.now();
+  const arr = (rlBuckets.get(key) || []).filter(t => now - t < windowMs);
+  arr.push(now); rlBuckets.set(key, arr);
+  if (rlBuckets.size > 10000) rlBuckets.clear();
+  return arr.length > max;
+}
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  || req.socket.remoteAddress || '?';
+const ALLOWED_ORIGINS = new Set(['https://oneseek2-pixel.github.io',
+  'https://scorp-social.vercel.app']);
+const corsOrigin = (req) => {
+  const o = req.headers.origin || '';
+  return (ALLOWED_ORIGINS.has(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)) ? o : '*';
+};
+const MAX_BODY = 26_000_000; // upload máx. 25 MB + folga
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const send = (code, obj, extra = {}) => {
-    res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': req.headers.origin || '*', 'Access-Control-Allow-Credentials': 'true', 'Vary': 'Origin',
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': corsOrigin(req), 'Vary': 'Origin',
+      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
       'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Filename,If-None-Match',
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
       'Access-Control-Expose-Headers': 'X-State-Updated-At', 'Cache-Control': 'no-store', ...extra });
     res.end(obj === null ? '' : JSON.stringify(obj));
   };
   if (req.method === 'OPTIONS') return send(204, null);
-  const chunks = []; for await (const c of req) chunks.push(c);
+  const chunks = []; let bodyBytes = 0, bodyTooBig = false;
+  for await (const c of req) {
+    bodyBytes += c.length;
+    if (bodyBytes > MAX_BODY) { bodyTooBig = true; chunks.length = 0; }
+    else if (!bodyTooBig) chunks.push(c);
+  }
+  if (bodyTooBig) return send(413, { error: 'Arquivo ou dados maiores que o limite do servidor de teste (25 MB).' });
   const raw = Buffer.concat(chunks);
-  let body = {}; try { body = JSON.parse(raw.toString() || '{}'); } catch {}
+  let body = {};
+  if (raw.length && String(req.headers['content-type'] || '').includes('application/json')) {
+    try { body = JSON.parse(raw.toString()); }
+    catch { return send(400, { error: 'JSON inválido no corpo da requisição.' }); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
+  }
   const me = authUser(req);
   const authReply = (a) => { syncUserIntoState(a); const token = newSession(a.id); save();
     return send(200, { authenticated: true, user: pubUser(a), token, sessionToken: token }); };
 
   try {
-    if (path === '/api/health') return send(200, { ok: true, status: 'test-environment', disposable: true, version: 4, persistence: PERSIST, persistent: PERSIST !== 'arquivo-local-descartavel', persistError, lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+    if (path === '/api/health') { const configured = PERSIST !== 'arquivo-local-descartavel';
+      return send(200, { ok: true, status: 'test-environment', disposable: !configured, version: 5, persistence: PERSIST, persistenceConfigured: configured, persistent: configured && !persistError, persistError, lastPersistAt, users: db.accounts.length, posts: db.state.posts.length }); }
     if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
     if (path === '/api/auth/providers' || path === '/api/security/status')
       return send(200, { providers: [], oauthProviders: [] });
@@ -178,22 +226,34 @@ const server = http.createServer(async (req, res) => {
       return send(200, { available: !!u && !db.accounts.some(a => a.username.toLowerCase() === u), normalized: u });
     }
     if (path === '/api/auth/register' && req.method === 'POST') {
+      if (rateLimited('register:' + clientIp(req), 10, 60 * 60 * 1000))
+        return send(429, { error: 'Muitos cadastros seguidos. Espere um pouco e tente de novo.' });
       const username = String(body.username || '').replace(/^@/, '').trim();
       const email = String(body.email || '').trim().toLowerCase();
       if (!username || !email || !body.password) return send(400, { error: 'Preencha nome de usuário, e-mail e senha.' });
+      if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username))
+        return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+        return send(400, { error: 'E-mail inválido.' });
+      if (String(body.password).length < 6 || String(body.password).length > 200)
+        return send(400, { error: 'A senha deve ter pelo menos 6 caracteres.' });
       if (db.accounts.some(a => a.username.toLowerCase() === username.toLowerCase()))
         return send(409, { error: 'Esse @usuário já existe no ambiente de teste.' });
       if (db.accounts.some(a => a.email === email))
         return send(409, { error: 'Esse e-mail já tem conta no ambiente de teste.' });
       const a = { id: 'u_' + crypto.randomBytes(8).toString('hex'),
-        name: String(body.name || username), username, email,
-        bio: body.bio || '', avatar: body.avatar || './assets/default_avatar.svg',
+        name: String(body.name || username).slice(0, 80), username, email,
+        bio: String(body.bio || '').slice(0, 500),
+        avatar: typeof body.avatar === 'string' && body.avatar.length <= 3_000_000 ? body.avatar : './assets/default_avatar.svg',
         publicKeyJwk: body.publicKeyJwk || null, ...hashPw(String(body.password)) };
       db.accounts.push(a); return authReply(a);
     }
     if ((path === '/api/auth/login' || path === '/api/auth/social') && req.method === 'POST') {
       const idf = String(body.identifier || body.email || body.username || '').replace(/^@/, '').trim().toLowerCase();
+      if (rateLimited('login:' + clientIp(req) + ':' + idf, 20, 10 * 60 * 1000))
+        return send(429, { error: 'Muitas tentativas de login. Espere alguns minutos e tente de novo.' });
       const a = db.accounts.find(x => x.email === idf || x.username.toLowerCase() === idf);
+      if (!a) crypto.scryptSync(String(body.password || ''), 'scorp-dummy-salt', 64); // tempo parecido c/ senha errada
       if (!a || !checkPw(String(body.password || ''), a))
         return send(401, { error: 'Conta de teste não encontrada ou senha errada. Contas antigas não existem aqui.' });
       return authReply(a);
@@ -206,24 +266,28 @@ const server = http.createServer(async (req, res) => {
       const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
       if (m) delete db.sessions[crypto.createHash('sha256').update(m[1].trim()).digest('hex')];
       if (path.endsWith('logout-all') && me)
-        for (const k of Object.keys(db.sessions)) if (db.sessions[k] === me.id) delete db.sessions[k];
+        for (const k of Object.keys(db.sessions)) { const v = db.sessions[k]; if ((typeof v === 'string' ? v : v?.userId) === me.id) delete db.sessions[k]; }
       save(); return send(200, { ok: true });
     }
     if (path === '/api/auth/profile' && req.method === 'PATCH') {
       if (!me) return send(401, { error: 'Não autenticado.' });
-      for (const k of ['name','bio','avatar','banner','location','website','birthDate']) if (typeof body[k] === 'string') me[k] = body[k];
+      const CAPS = { name: 80, bio: 500, avatar: 3_000_000, banner: 3_000_000, location: 120, website: 300, birthDate: 30 };
+      for (const k of Object.keys(CAPS)) if (typeof body[k] === 'string' && body[k].length <= CAPS[k]) me[k] = body[k];
       syncUserIntoState(me); save(); return send(200, { ok: true, user: pubUser(me) });
     }
     if (path === '/api/auth/username' && req.method === 'PATCH') {
       if (!me) return send(401, { error: 'Não autenticado.' });
       const u = String(body.username || '').replace(/^@/, '').trim();
-      if (!u || db.accounts.some(a => a.id !== me.id && a.username.toLowerCase() === u.toLowerCase()))
+      if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u)) return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
+      if (db.accounts.some(a => a.id !== me.id && a.username.toLowerCase() === u.toLowerCase()))
         return send(409, { error: 'Usuário indisponível.' });
       me.username = u; syncUserIntoState(me); save(); return send(200, { ok: true });
     }
     if (path === '/api/auth/change-password' && req.method === 'POST') {
       if (!me || !checkPw(String(body.currentPassword || ''), me)) return send(401, { error: 'Senha atual errada.' });
-      Object.assign(me, hashPw(String(body.newPassword || ''))); save(); return send(200, { ok: true });
+      if (String(body.newPassword || '').length < 6 || String(body.newPassword).length > 200)
+        return send(400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+      Object.assign(me, hashPw(String(body.newPassword))); save(); return send(200, { ok: true });
     }
     if (path === '/api/users/directory')
       return send(200, { users: db.accounts.map(pubUser) });
@@ -239,15 +303,16 @@ const server = http.createServer(async (req, res) => {
       return send(200, { ...db.state, currentUserId: me ? me.id : '' }, { 'X-State-Updated-At': db.updatedAt });
     }
     if (path === '/api/state' && req.method === 'PUT') {
+      if (!me) return send(401, { error: 'Faça login para sincronizar.' });
       mergeSync(body); save();
       return send(200, { ok: true, state: db.state }, { 'X-State-Updated-At': db.updatedAt });
     }
     if (path === '/api/state' && req.method === 'DELETE') {
-      if (!me) return send(401, { error: 'Não autenticado.' });
-      db.state = emptyState(); for (const a of db.accounts) syncUserIntoState(a); save();
-      return send(200, { ok: true });
+      // Antes qualquer conta logada apagava o estado de TODO mundo.
+      return send(403, { error: 'Apagar o estado compartilhado não é permitido no servidor de teste.' });
     }
     if (path === '/api/sync' && req.method === 'POST') {
+      if (!me) return send(401, { error: 'Faça login para sincronizar.' });
       mergeSync(body); save();
       return send(200, { ok: true, state: { ...db.state, currentUserId: me ? me.id : '' } },
         { 'X-State-Updated-At': db.updatedAt });
@@ -299,6 +364,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
     if (path === '/api/premium/redeem' && req.method === 'POST') {
+      if (rateLimited('premium:' + clientIp(req), 10, 10 * 60 * 1000))
+        return send(429, { error: 'Muitas tentativas de código. Espere alguns minutos.' });
       if (!me) return send(401, { error: 'Faça login para resgatar o código.', codeStatus: 'invalid' });
       const CODES = ['SCORP-VIP-2026','SCORP-GOLD-91X','SCORP-ELITE-77K','SCORP-PRIME-42M','SCORP-STAR-88Z','SCORP-FOUNDER-01'];
       const code = String(body.code || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -317,6 +384,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === '/api/upload' && req.method === 'POST') {
       if (!me) return send(401, { error: 'Não autenticado.' });
+      if (rateLimited('upload:' + me.id, 60, 60 * 60 * 1000))
+        return send(429, { error: 'Muitos uploads seguidos. Espere um pouco.' });
       if (raw.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
       const id = crypto.randomBytes(10).toString('hex');
       db.uploads[id] = { type: req.headers['content-type'] || 'application/octet-stream', data: raw.toString('base64') };
@@ -327,16 +396,24 @@ const server = http.createServer(async (req, res) => {
       if (Number(body.totalSize || 0) > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
       const cid = crypto.randomBytes(10).toString('hex');
       globalThis.__chunks = globalThis.__chunks || {};
-      globalThis.__chunks[cid] = { parts: [], mime: String(body.mimeType || ''), name: String(body.filename || '') };
+      globalThis.__chunks[cid] = { parts: [], bytes: 0, ownerId: me.id, createdAt: Date.now(), mime: String(body.mimeType || ''), name: String(body.filename || '') };
       return send(200, { uploadId: cid, chunkSize: 2 * 1024 * 1024 });
     }
     const chM = /^\/api\/upload\/chunk\/([^/]+)\/(\d+)$/.exec(path);
     if (chM && req.method === 'POST' && globalThis.__chunks && globalThis.__chunks[chM[1]]) {
-      globalThis.__chunks[chM[1]].parts[Number(chM[2])] = raw;
+      const up = globalThis.__chunks[chM[1]];
+      if (!me || up.ownerId !== me.id) return send(401, { error: 'Não autenticado.' });
+      if (Date.now() - up.createdAt > 30 * 60 * 1000) { delete globalThis.__chunks[chM[1]]; return send(410, { error: 'Upload expirado. Tente de novo.' }); }
+      const idx = Number(chM[2]);
+      if (idx > 100) return send(400, { error: 'Parte de upload inválida.' });
+      up.bytes += raw.length - (up.parts[idx]?.length || 0);
+      if (up.bytes > 25_000_000) { delete globalThis.__chunks[chM[1]]; return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' }); }
+      up.parts[idx] = raw;
       return send(200, { ok: true });
     }
     const ccM = /^\/api\/upload\/chunk\/([^/]+)\/complete$/.exec(path);
     if (ccM && req.method === 'POST' && globalThis.__chunks && globalThis.__chunks[ccM[1]]) {
+      if (!me || globalThis.__chunks[ccM[1]].ownerId !== me.id) return send(401, { error: 'Não autenticado.' });
       const upc = globalThis.__chunks[ccM[1]]; delete globalThis.__chunks[ccM[1]];
       const buf = Buffer.concat(upc.parts.filter(Boolean));
       if (buf.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
@@ -353,8 +430,8 @@ const server = http.createServer(async (req, res) => {
       const f = db.uploads[up[1]];
       const buf = Buffer.from(f.data, 'base64');
       const base = { 'Content-Type': f.type, 'Accept-Ranges': 'bytes',
-        'Access-Control-Allow-Origin': req.headers.origin || '*',
-        'Access-Control-Allow-Credentials': 'true',
+        'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox',
+        'Access-Control-Allow-Origin': corsOrigin(req),
         'Access-Control-Expose-Headers': 'Content-Range,Accept-Ranges,Content-Length' };
       const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
       if (m) {
@@ -388,7 +465,7 @@ const server = http.createServer(async (req, res) => {
     const meta = () => (db.userMeta[me.id] = db.userMeta[me.id] || {});
     if (path === '/api/auth/switch-session' && req.method === 'POST') {
       const tok = String(body.sessionToken || '');
-      const uid = db.sessions[crypto.createHash('sha256').update(tok).digest('hex')];
+      const uid = sessionUserId(tok);
       const a = db.accounts.find(x => x.id === uid);
       return a ? send(200, { ok: true, authenticated: true, user: pubUser(a) })
                : send(401, { error: 'Sessão expirada.' });
@@ -598,6 +675,9 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith('/api/admin/'))
       return send(403, { error: 'Acesso restrito à equipe autorizada do Scørp.' });
     return send(404, { error: 'Rota não existe na API de teste.', path });
-  } catch (e) { return send(500, { error: String(e && e.message || e) }); }
+  } catch (e) { console.error('erro interno:', e); return send(500, { error: 'Erro interno do servidor de teste. Tente de novo.' }); }
 });
+server.requestTimeout = 120_000; server.headersTimeout = 30_000;
+// Render manda SIGTERM ao reiniciar/dormir: tenta gravar a persistência antes.
+process.on('SIGTERM', async () => { try { await persistNow(); } catch {} process.exit(0); });
 server.listen(PORT, () => console.log(`Scørp TEST API em http://localhost:${PORT} (descartável)`));

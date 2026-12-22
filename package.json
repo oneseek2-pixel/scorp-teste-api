@@ -1,1 +1,9 @@
-{"name":"scorp-test-api","private":true,"type":"module","scripts":{"start":"node server.mjs"}}
+{
+  "name": "scorp-test-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/smoke.mjs"
+  }
+}
