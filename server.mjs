@@ -10,6 +10,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { createXApi } from './x-api.mjs';
 
 const PORT = process.env.PORT || 8787;
 const DATA_FILE = process.env.DATA_FILE || new URL('./data.json', import.meta.url).pathname;
@@ -96,6 +97,7 @@ const save = () => { db.updatedAt = new Date().toISOString();
   try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch {}
   clearTimeout(saveTimer); saveTimer = setTimeout(persistNow, 1500); };
 
+const xApi = createXApi({ db, save: () => save() });
 const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) =>
   ({ salt, hash: crypto.scryptSync(pw, salt, 64).toString('hex') });
 const checkPw = (pw, a) => crypto.timingSafeEqual(
@@ -375,6 +377,7 @@ const server = http.createServer(async (req, res) => {
       const t = setInterval(() => res.write(': ping\n\n'), 25000);
       req.on('close', () => clearInterval(t)); return;
     }
+    if (await xApi.handle({ path, method: req.method, url, body, raw, me, send })) return;
     return send(404, { error: 'Rota não existe na API de teste.', path });
   } catch (e) { return send(500, { error: String(e && e.message || e) }); }
 });
