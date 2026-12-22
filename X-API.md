@@ -1,8 +1,9 @@
-# X API — pesquisa e implementação na Scørp
+# X API — estudo (NÃO integrada na Scørp)
 
-Data: 2026-12-22. Design original do Antigravity intocado; integração é só
-backend (`~/workspace/scorp-test-api/x-api.mjs`, rotas `/api/x/*` no servidor
-de teste). Produção Vercel intocada.
+Data: 2026-12-22. Por ordem do dono, a API do X fica só como
+estudo/documento: sem `x-api.mjs`, sem rotas `/api/x/*` no servidor de
+teste e sem integração no site/app. Design original do Antigravity e
+produção Vercel intocados.
 
 > Fonte primária pretendida: documentação oficial em docs.x.com /
 > developer.x.com. Nesta sessão o acesso direto a docs.x.com foi bloqueado
