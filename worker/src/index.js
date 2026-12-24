@@ -1,0 +1,741 @@
+// Scørp TEST API — porte do server.mjs (Node) para Cloudflare Worker +
+// Durable Object. Mesmo contrato de rotas/respostas/CORS/status.
+// Ambiente de teste: contas/posts daqui NÃO vão para produção.
+// Estado único serializado num Durable Object (instância "main").
+// Persistência no storage do DO:
+//   - chave "db": banco inteiro SEM os dados dos uploads (só metadados
+//     {type,size,parts} por upload). Limite conhecido: é um valor só;
+//     se o estado crescer além do limite de valor do storage, o save
+//     falha e o erro aparece em health.persistError.
+//   - chaves "upload:<id>:<n>": dados do upload em base64 fatiados em
+//     pedaços de UPLOAD_SLICE_CHARS (100.000 caracteres ≈ 100 KB por
+//     valor), abaixo do limite conservador de 128 KiB por valor do
+//     storage de Durable Objects (o backend SQLite aceita valores
+//     maiores, até 2 MB por chave+valor, mas a fatia menor é segura
+//     nos dois backends). Um upload de 25 MB vira ~334 chaves.
+// Senhas: PBKDF2-SHA256 via WebCrypto (100.000 iterações, teto do
+// Workers), salt aleatório de 16 bytes. Sessões: token aleatório,
+// guardado só o hash SHA-256. Sem APIs de Node.
+
+const MAX_BODY = 26_000_000; // upload máx. 25 MB + folga
+const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const PBKDF2_ITERATIONS = 100_000;
+const UPLOAD_SLICE_CHARS = 100_000;
+
+const emptyState = () => ({
+  currentUserId: '', users: [], followingIds: [], followEdges: {},
+  closeFriendIds: [], closeFriendOfIds: [], mutedUserIds: [], blockedUserIds: [],
+  hiddenPostIds: [], hiddenTrendIds: [], deletedPostIds: [], deletedSpaceIds: [],
+  deletedListIds: [], deletedMessageIds: [], clearedConversations: {},
+  posts: [], eliminatedPosts: [], notifications: [], conversations: [],
+  spaces: [], communities: [], lists: [], trends: [], bookmarkFolders: [],
+  drafts: [], scheduledPosts: [], recentSearches: [], settings: {},
+  creatorSubscriptions: [], creatorTips: [], creatorPayouts: [],
+  userPreferences: {}, liveStudio: {},
+});
+const freshDb = () => ({ accounts: [], sessions: {}, state: emptyState(),
+  updatedAt: new Date().toISOString(), uploads: {} });
+
+const textEncoder = new TextEncoder();
+const toHex = (bytes) => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+const randomHex = (n) => toHex(crypto.getRandomValues(new Uint8Array(n)));
+async function sha256Hex(str) {
+  const digest = await crypto.subtle.digest('SHA-256', textEncoder.encode(String(str)));
+  return toHex(new Uint8Array(digest));
+}
+async function pbkdf2Hex(password, saltHex) {
+  const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey('raw', textEncoder.encode(String(password)),
+    'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITERATIONS }, key, 256);
+  return toHex(new Uint8Array(bits));
+}
+async function hashPw(password) {
+  const salt = randomHex(16);
+  return { salt, hash: await pbkdf2Hex(password, salt), pwAlgo: 'pbkdf2-sha256-100k' };
+}
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+async function checkPw(password, account) {
+  try {
+    if (!account || account.pwAlgo !== 'pbkdf2-sha256-100k') return false;
+    return timingSafeEqualStr(await pbkdf2Hex(password, account.salt), account.hash);
+  } catch { return false; }
+}
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+const pubUser = (a) => ({
+  id: a.id, name: a.name, username: a.username, email: a.email, phone: '',
+  bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
+  location: a.location || '', website: a.website || '', birthDate: a.birthDate || '', joinedDate: 'dezembro de 2026',
+  verified: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : 'none', followersCount: 0, followingCount: 0,
+  premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
+  isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
+});
+const COLLECTIONS = ['posts', 'users', 'spaces', 'communities', 'lists', 'conversations', 'notifications',
+  'creatorSubscriptions', 'creatorTips', 'creatorPayouts', 'drafts', 'scheduledPosts', 'bookmarkFolders', 'trends', 'supportTickets', 'lgpdRequests', 'reports'];
+const ALLOWED_ORIGINS = new Set(['https://oneseek2-pixel.github.io',
+  'https://scorp-social.vercel.app']);
+const corsOrigin = (req) => {
+  const o = req.headers.get('origin') || '';
+  return (ALLOWED_ORIGINS.has(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)) ? o : '*';
+};
+const clientIp = (req) => req.headers.get('cf-connecting-ip')
+  || String(req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || '?';
+
+export class ScorpState {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.db = null;
+    this.chunks = {};      // uploads em partes, efêmero (instância)
+    this.spaceAudio = {};  // áudio de Space, efêmero (instância)
+    this.rlBuckets = new Map();
+    this.persistError = null;
+    this.lastPersistAt = null;
+    // Carrega do storage antes de atender qualquer requisição.
+    ctx.blockConcurrencyWhile(async () => {
+      try {
+        const stored = await ctx.storage.get('db');
+        this.db = (stored && typeof stored === 'object') ? stored : freshDb();
+      } catch (e) {
+        this.persistError = String(e?.message || e);
+        console.error('persistência falhou ao carregar:', this.persistError);
+        this.db = freshDb();
+      }
+      this.normalizeDb();
+    });
+  }
+
+  normalizeDb() {
+    const db = this.db;
+    db.state = { ...emptyState(), ...(db.state || {}) };
+    db.accounts = db.accounts || []; db.sessions = db.sessions || {}; db.uploads = db.uploads || {};
+    db.reports = db.reports || []; db.appeals = db.appeals || [];
+    db.tickets = db.tickets || []; db.lgpdRequests = db.lgpdRequests || [];
+    db.apiKeys = db.apiKeys || []; db.userMeta = db.userMeta || {};
+    if (!db.updatedAt) db.updatedAt = new Date().toISOString();
+  }
+
+  async save() {
+    this.db.updatedAt = new Date().toISOString();
+    try {
+      // db.uploads guarda só metadados; os dados ficam nas chaves próprias.
+      await this.ctx.storage.put('db', this.db);
+      this.lastPersistAt = new Date().toISOString();
+      this.persistError = null;
+    } catch (e) {
+      this.persistError = String(e?.message || e);
+      console.error('persistência falhou ao salvar:', this.persistError);
+    }
+  }
+
+  async storeUpload(id, type, bytes) {
+    const b64 = bytesToBase64(bytes);
+    const parts = Math.max(1, Math.ceil(b64.length / UPLOAD_SLICE_CHARS));
+    for (let start = 0; start < parts; start += 50) {
+      const batch = {};
+      for (let i = start; i < Math.min(parts, start + 50); i++)
+        batch[`upload:${id}:${i}`] = b64.slice(i * UPLOAD_SLICE_CHARS, (i + 1) * UPLOAD_SLICE_CHARS);
+      await this.ctx.storage.put(batch);
+    }
+    this.db.uploads[id] = { type, size: bytes.length, parts };
+  }
+
+  async loadUploadBytes(id) {
+    const meta = this.db.uploads[id];
+    const keys = Array.from({ length: meta.parts }, (_, i) => `upload:${id}:${i}`);
+    const found = await this.ctx.storage.get(keys);
+    let b64 = '';
+    for (const k of keys) {
+      const part = found.get(k);
+      if (typeof part !== 'string') throw new Error(`upload ${id}: parte ausente no storage`);
+      b64 += part;
+    }
+    return base64ToBytes(b64);
+  }
+
+  syncUserIntoState(a) {
+    const u = pubUser(a);
+    const i = this.db.state.users.findIndex(x => x.id === a.id);
+    if (i >= 0) this.db.state.users[i] = { ...this.db.state.users[i], ...u };
+    else this.db.state.users.push(u);
+  }
+
+  async newSession(userId) {
+    const token = randomHex(32);
+    this.db.sessions[await sha256Hex(token)] = { userId, createdAt: Date.now() };
+    return token;
+  }
+
+  async sessionUserId(token) {
+    const key = await sha256Hex(String(token).trim());
+    const v = this.db.sessions[key];
+    if (!v) return null;
+    if (typeof v === 'string') return v; // sessão antiga persistida
+    if (Date.now() - (v.createdAt || 0) > SESSION_TTL_MS) { delete this.db.sessions[key]; return null; }
+    return v.userId;
+  }
+
+  async authUser(req) {
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') || '');
+    if (!m) return null;
+    const uid = await this.sessionUserId(m[1]);
+    return this.db.accounts.find(a => a.id === uid) || null;
+  }
+
+  mergeSync(body) {
+    const db = this.db, s = db.state;
+    for (const c of COLLECTIONS) {
+      if (!Array.isArray(body[c])) continue;
+      const map = new Map((s[c] || []).map(x => [x.id, x]));
+      for (const item of body[c]) {
+        if (!item || !item.id) continue;
+        // Usuário só existe se tiver conta: sync não cria perfil falso/verificado.
+        if (c === 'users' && !db.accounts.some(a => a.id === item.id)) continue;
+        map.set(item.id, { ...map.get(item.id), ...item });
+      }
+      s[c] = [...map.values()];
+    }
+    if (body.followEdges && typeof body.followEdges === 'object')
+      s.followEdges = { ...s.followEdges, ...body.followEdges };
+    for (const k of ['deletedPostIds', 'deletedSpaceIds', 'deletedListIds', 'deletedMessageIds', 'closeFriendIds', 'closeFriendOfIds', 'mutedUserIds', 'blockedUserIds', 'hiddenPostIds', 'hiddenTrendIds', 'recentSearches'])
+      if (Array.isArray(body[k])) s[k] = [...new Set([...(s[k] || []), ...body[k]])];
+    if (body.settings) s.settings = { ...s.settings, ...body.settings };
+    if (body.userPreferences) s.userPreferences = { ...s.userPreferences, ...body.userPreferences };
+    if (body.liveStudio) s.liveStudio = { ...s.liveStudio, ...body.liveStudio };
+    if (body.clearedConversations) s.clearedConversations = { ...s.clearedConversations, ...body.clearedConversations };
+    const del = new Set(s.deletedPostIds || []);
+    s.posts = s.posts.filter(p => !del.has(p.id));
+    // contas registradas sempre presentes no diretório
+    for (const a of db.accounts) this.syncUserIntoState(a);
+  }
+
+  rateLimited(key, max, windowMs) {
+    const now = Date.now();
+    const arr = (this.rlBuckets.get(key) || []).filter(t => now - t < windowMs);
+    arr.push(now); this.rlBuckets.set(key, arr);
+    if (this.rlBuckets.size > 10000) this.rlBuckets.clear();
+    return arr.length > max;
+  }
+
+  async fetch(req) {
+    const db = this.db;
+    const url = new URL(req.url);
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+    const send = (code, obj, extra = {}) => new Response(obj === null ? null : JSON.stringify(obj), {
+      status: code,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': corsOrigin(req), 'Vary': 'Origin',
+        'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+        'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Filename,If-None-Match',
+        'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+        'Access-Control-Expose-Headers': 'X-State-Updated-At', 'Cache-Control': 'no-store', ...extra },
+    });
+    if (req.method === 'OPTIONS') return send(204, null);
+    const raw = new Uint8Array(await req.arrayBuffer());
+    if (raw.length > MAX_BODY)
+      return send(413, { error: 'Arquivo ou dados maiores que o limite do servidor de teste (25 MB).' });
+    let body = {};
+    if (raw.length && String(req.headers.get('content-type') || '').includes('application/json')) {
+      try { body = JSON.parse(new TextDecoder().decode(raw)); }
+      catch { return send(400, { error: 'JSON inválido no corpo da requisição.' }); }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
+    }
+    const authReply = async (a) => { this.syncUserIntoState(a); const token = await this.newSession(a.id); await this.save();
+      return send(200, { authenticated: true, user: pubUser(a), token, sessionToken: token }); };
+
+    try {
+      const me = await this.authUser(req);
+      if (path === '/api/health')
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 6, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+      if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
+      if (path === '/api/auth/providers' || path === '/api/security/status')
+        return send(200, { providers: [], oauthProviders: [] });
+      if (path === '/api/auth/check-username') {
+        const u = (url.searchParams.get('username') || '').replace(/^@/, '').toLowerCase();
+        return send(200, { available: !!u && !db.accounts.some(a => a.username.toLowerCase() === u), normalized: u });
+      }
+      if (path === '/api/auth/register' && req.method === 'POST') {
+        if (this.rateLimited('register:' + clientIp(req), 10, 60 * 60 * 1000))
+          return send(429, { error: 'Muitos cadastros seguidos. Espere um pouco e tente de novo.' });
+        const username = String(body.username || '').replace(/^@/, '').trim();
+        const email = String(body.email || '').trim().toLowerCase();
+        if (!username || !email || !body.password) return send(400, { error: 'Preencha nome de usuário, e-mail e senha.' });
+        if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username))
+          return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+          return send(400, { error: 'E-mail inválido.' });
+        if (String(body.password).length < 6 || String(body.password).length > 200)
+          return send(400, { error: 'A senha deve ter pelo menos 6 caracteres.' });
+        if (db.accounts.some(a => a.username.toLowerCase() === username.toLowerCase()))
+          return send(409, { error: 'Esse @usuário já existe no ambiente de teste.' });
+        if (db.accounts.some(a => a.email === email))
+          return send(409, { error: 'Esse e-mail já tem conta no ambiente de teste.' });
+        const a = { id: 'u_' + randomHex(8),
+          name: String(body.name || username).slice(0, 80), username, email,
+          bio: String(body.bio || '').slice(0, 500),
+          avatar: typeof body.avatar === 'string' && body.avatar.length <= 3_000_000 ? body.avatar : './assets/default_avatar.svg',
+          publicKeyJwk: body.publicKeyJwk || null, ...(await hashPw(String(body.password))) };
+        db.accounts.push(a); return authReply(a);
+      }
+      if ((path === '/api/auth/login' || path === '/api/auth/social') && req.method === 'POST') {
+        const idf = String(body.identifier || body.email || body.username || '').replace(/^@/, '').trim().toLowerCase();
+        if (this.rateLimited('login:' + clientIp(req) + ':' + idf, 20, 10 * 60 * 1000))
+          return send(429, { error: 'Muitas tentativas de login. Espere alguns minutos e tente de novo.' });
+        const a = db.accounts.find(x => x.email === idf || x.username.toLowerCase() === idf);
+        if (!a) await pbkdf2Hex(String(body.password || ''), randomHex(16)); // tempo parecido c/ senha errada
+        if (!a || !(await checkPw(String(body.password || ''), a)))
+          return send(401, { error: 'Conta de teste não encontrada ou senha errada. Contas antigas não existem aqui.' });
+        return authReply(a);
+      }
+      if (path === '/api/auth/me') {
+        if (!me) return send(200, { authenticated: false, user: null });
+        return send(200, { authenticated: true, user: pubUser(me) });
+      }
+      if (path === '/api/auth/logout' || path === '/api/auth/logout-all') {
+        const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') || '');
+        if (m) delete db.sessions[await sha256Hex(m[1].trim())];
+        if (path.endsWith('logout-all') && me)
+          for (const k of Object.keys(db.sessions)) { const v = db.sessions[k]; if ((typeof v === 'string' ? v : v?.userId) === me.id) delete db.sessions[k]; }
+        await this.save(); return send(200, { ok: true });
+      }
+      if (path === '/api/auth/profile' && req.method === 'PATCH') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const CAPS = { name: 80, bio: 500, avatar: 3_000_000, banner: 3_000_000, location: 120, website: 300, birthDate: 30 };
+        for (const k of Object.keys(CAPS)) if (typeof body[k] === 'string' && body[k].length <= CAPS[k]) me[k] = body[k];
+        this.syncUserIntoState(me); await this.save(); return send(200, { ok: true, user: pubUser(me) });
+      }
+      if (path === '/api/auth/username' && req.method === 'PATCH') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const u = String(body.username || '').replace(/^@/, '').trim();
+        if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u)) return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
+        if (db.accounts.some(a => a.id !== me.id && a.username.toLowerCase() === u.toLowerCase()))
+          return send(409, { error: 'Usuário indisponível.' });
+        me.username = u; this.syncUserIntoState(me); await this.save(); return send(200, { ok: true });
+      }
+      if (path === '/api/auth/change-password' && req.method === 'POST') {
+        if (!me || !(await checkPw(String(body.currentPassword || ''), me))) return send(401, { error: 'Senha atual errada.' });
+        if (String(body.newPassword || '').length < 6 || String(body.newPassword).length > 200)
+          return send(400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+        Object.assign(me, await hashPw(String(body.newPassword))); await this.save(); return send(200, { ok: true });
+      }
+      if (path === '/api/users/directory')
+        return send(200, { users: db.accounts.map(pubUser) });
+      const byHandle = /^\/api\/users\/by-handle\/(.+)$/.exec(path);
+      if (byHandle) {
+        const a = db.accounts.find(x => x.username.toLowerCase() === decodeURIComponent(byHandle[1]).replace(/^@/, '').toLowerCase());
+        return a ? send(200, { user: pubUser(a) }) : send(404, { error: 'Não encontrado.' });
+      }
+      if (path === '/api/state' && req.method === 'GET') {
+        const since = url.searchParams.get('since');
+        if (since && since === db.updatedAt) return send(304, null, { 'X-State-Updated-At': db.updatedAt });
+        for (const a of db.accounts) this.syncUserIntoState(a);
+        return send(200, { ...db.state, currentUserId: me ? me.id : '' }, { 'X-State-Updated-At': db.updatedAt });
+      }
+      if (path === '/api/state' && req.method === 'PUT') {
+        if (!me) return send(401, { error: 'Faça login para sincronizar.' });
+        this.mergeSync(body); await this.save();
+        return send(200, { ok: true, state: db.state }, { 'X-State-Updated-At': db.updatedAt });
+      }
+      if (path === '/api/state' && req.method === 'DELETE') {
+        // Antes qualquer conta logada apagava o estado de TODO mundo.
+        return send(403, { error: 'Apagar o estado compartilhado não é permitido no servidor de teste.' });
+      }
+      if (path === '/api/sync' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Faça login para sincronizar.' });
+        this.mergeSync(body); await this.save();
+        return send(200, { ok: true, state: { ...db.state, currentUserId: me ? me.id : '' } },
+          { 'X-State-Updated-At': db.updatedAt });
+      }
+      if (path === '/api/posts' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Faça login para postar no teste.' });
+        this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }); await this.save();
+        return send(200, { ok: true, posts: db.state.posts }, { 'X-State-Updated-At': db.updatedAt });
+      }
+      const postId = /^\/api\/posts\/(.+)$/.exec(path);
+      if (postId && req.method === 'GET') {
+        const p = db.state.posts.find(x => x.id === decodeURIComponent(postId[1]));
+        return p ? send(200, { post: p }) : send(404, { error: 'Post não encontrado.' });
+      }
+      if (path === '/api/close-friends') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (req.method === 'PUT') { db.state.closeFriendIds = body.friendIds || []; await this.save(); }
+        return send(200, { friendIds: db.state.closeFriendIds || [] });
+      }
+      if (path === '/api/tips' && req.method === 'POST') {
+        // S9 — gorjeta para criador (ambiente de teste, sem dinheiro real).
+        if (!me) return send(401, { error: 'Faça login para enviar gorjeta.' });
+        const creator = db.accounts.find(a => a.id === body.creatorId);
+        if (!creator) return send(404, { error: 'Criador não encontrado.' });
+        if (creator.id === me.id) return send(400, { error: 'Você não pode enviar gorjeta para si mesmo.' });
+        const amount = Math.round(Number(body.amountBrl) * 100) / 100;
+        if (!Number.isFinite(amount) || amount < 1 || amount > 5000)
+          return send(400, { error: 'Informe um valor entre R$ 1,00 e R$ 5.000,00.' });
+        const tip = {
+          id: 'tip_' + randomHex(8),
+          creatorId: creator.id, senderId: me.id, amountBrl: amount,
+          note: String(body.note || '').trim().slice(0, 140) || undefined,
+          receiptCode: 'S9-' + Date.now().toString(36).toUpperCase().slice(-4) +
+            randomHex(2).toUpperCase(),
+          status: 'recorded', createdAt: new Date().toISOString(),
+        };
+        db.state.creatorTips = [tip, ...(db.state.creatorTips || [])];
+        await this.save();
+        return send(200, { ok: true, tip });
+      }
+      if (path === '/api/tips' && req.method === 'GET') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const tips = (db.state.creatorTips || [])
+          .filter(t => t.creatorId === me.id || t.senderId === me.id);
+        const sum = arr => arr.reduce((a, t) => a + Number(t.amountBrl || 0), 0);
+        return send(200, { tips,
+          receivedBrl: sum(tips.filter(t => t.creatorId === me.id)),
+          sentBrl: sum(tips.filter(t => t.senderId === me.id)) });
+      }
+      if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
+      if (path === '/api/premium/redeem' && req.method === 'POST') {
+        if (this.rateLimited('premium:' + clientIp(req), 10, 10 * 60 * 1000))
+          return send(429, { error: 'Muitas tentativas de código. Espere alguns minutos.' });
+        if (!me) return send(401, { error: 'Faça login para resgatar o código.', codeStatus: 'invalid' });
+        const CODES = ['SCORP-VIP-2026', 'SCORP-GOLD-91X', 'SCORP-ELITE-77K', 'SCORP-PRIME-42M', 'SCORP-STAR-88Z', 'SCORP-FOUNDER-01'];
+        const code = String(body.code || '').trim().toUpperCase().replace(/\s+/g, '');
+        if (!CODES.includes(code)) return send(400, { error: 'Código inválido. Verifique e tente novamente.', codeStatus: 'invalid' });
+        db.premiumUsedCodes = db.premiumUsedCodes || {};
+        const usedBy = db.premiumUsedCodes[code];
+        if (usedBy && usedBy !== me.id) return send(409, { error: 'Este código já foi utilizado e não está mais disponível.', codeStatus: 'already_used' });
+        if (!usedBy) {
+          const now = Date.now();
+          me.premiumTier = 'premium'; me.premiumActivatedAt = new Date(now).toISOString();
+          me.premiumExpiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(); me.premiumDurationDays = 30;
+          db.premiumUsedCodes[code] = me.id;
+        }
+        this.syncUserIntoState(me); await this.save();
+        return send(200, { ok: true, codeStatus: usedBy ? 'already_redeemed' : 'redeemed', durationDays: 30, expiresAt: me.premiumExpiresAt, user: pubUser(me) });
+      }
+      if (path === '/api/upload' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (this.rateLimited('upload:' + me.id, 60, 60 * 60 * 1000))
+          return send(429, { error: 'Muitos uploads seguidos. Espere um pouco.' });
+        if (raw.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
+        const id = randomHex(10);
+        await this.storeUpload(id, req.headers.get('content-type') || 'application/octet-stream', raw);
+        await this.save(); return send(200, { url: `/api/uploads/${id}` });
+      }
+      if (path === '/api/upload/chunk/init' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (Number(body.totalSize || 0) > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
+        const cid = randomHex(10);
+        this.chunks[cid] = { parts: [], bytes: 0, ownerId: me.id, createdAt: Date.now(), mime: String(body.mimeType || ''), name: String(body.filename || '') };
+        return send(200, { uploadId: cid, chunkSize: 2 * 1024 * 1024 });
+      }
+      const chM = /^\/api\/upload\/chunk\/([^/]+)\/(\d+)$/.exec(path);
+      if (chM && req.method === 'POST' && this.chunks[chM[1]]) {
+        const up = this.chunks[chM[1]];
+        if (!me || up.ownerId !== me.id) return send(401, { error: 'Não autenticado.' });
+        if (Date.now() - up.createdAt > 30 * 60 * 1000) { delete this.chunks[chM[1]]; return send(410, { error: 'Upload expirado. Tente de novo.' }); }
+        const idx = Number(chM[2]);
+        if (idx > 100) return send(400, { error: 'Parte de upload inválida.' });
+        up.bytes += raw.length - (up.parts[idx]?.length || 0);
+        if (up.bytes > 25_000_000) { delete this.chunks[chM[1]]; return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' }); }
+        up.parts[idx] = raw;
+        return send(200, { ok: true });
+      }
+      const ccM = /^\/api\/upload\/chunk\/([^/]+)\/complete$/.exec(path);
+      if (ccM && req.method === 'POST' && this.chunks[ccM[1]]) {
+        if (!me || this.chunks[ccM[1]].ownerId !== me.id) return send(401, { error: 'Não autenticado.' });
+        const upc = this.chunks[ccM[1]]; delete this.chunks[ccM[1]];
+        const present = upc.parts.filter(Boolean);
+        const buf = new Uint8Array(present.reduce((n, p) => n + p.length, 0));
+        let offset = 0;
+        for (const p of present) { buf.set(p, offset); offset += p.length; }
+        if (buf.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
+        const id = randomHex(10);
+        await this.storeUpload(id, upc.mime || 'application/octet-stream', buf);
+        await this.save();
+        const kind = upc.mime.startsWith('video/') ? 'video' : upc.mime.startsWith('image/') ? 'image' : 'file';
+        return send(200, { url: `/api/uploads/${id}`, kind, mimeType: upc.mime, size: buf.length });
+      }
+      const up = /^\/api\/uploads\/(.+)$/.exec(path);
+      if (up && db.uploads[up[1]]) {
+        // Range de verdade: player do app pede pedaços do vídeo; sem 206
+        // ele baixa o arquivo inteiro antes de tocar.
+        const f = db.uploads[up[1]];
+        const buf = await this.loadUploadBytes(up[1]);
+        const base = { 'Content-Type': f.type, 'Accept-Ranges': 'bytes',
+          'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox',
+          'Access-Control-Allow-Origin': corsOrigin(req),
+          'Access-Control-Expose-Headers': 'Content-Range,Accept-Ranges,Content-Length' };
+        const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+        if (m) {
+          const start = m[1] === '' ? Math.max(0, buf.length - Number(m[2] || 0)) : Number(m[1]);
+          const end = m[1] === '' || m[2] === '' ? buf.length - 1 : Math.min(Number(m[2]), buf.length - 1);
+          if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= buf.length)
+            return new Response(null, { status: 416, headers: { ...base, 'Content-Range': `bytes */${buf.length}` } });
+          return new Response(req.method === 'HEAD' ? null : buf.subarray(start, end + 1),
+            { status: 206, headers: { ...base, 'Content-Range': `bytes ${start}-${end}/${buf.length}`,
+              'Content-Length': String(end - start + 1) } });
+        }
+        return new Response(req.method === 'HEAD' ? null : buf,
+          { status: 200, headers: { ...base, 'Content-Length': String(buf.length) } });
+      }
+      if (path === '/api/events') { // SSE mínimo: heartbeat
+        const { readable, writable } = new TransformStream();
+        const writer = writable.getWriter();
+        const write = (s) => writer.write(textEncoder.encode(s)).catch(() => {});
+        write(`data: ${JSON.stringify({ type: 'hello', test: true })}\n\n`);
+        const t = setInterval(() => write(': ping\n\n'), 25000);
+        req.signal.addEventListener('abort', () => {
+          clearInterval(t);
+          writer.close().catch(() => {});
+        }, { once: true });
+        return new Response(readable, { status: 200, headers: {
+          'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*' } });
+      }
+      // ---- Frente 1: endpoints internos que o bundle original chama.
+      db.reports = db.reports || []; db.appeals = db.appeals || [];
+      db.tickets = db.tickets || []; db.lgpdRequests = db.lgpdRequests || [];
+      db.apiKeys = db.apiKeys || []; db.userMeta = db.userMeta || {};
+      const proto = (p) => p + '-' + Date.now().toString(36).toUpperCase() + '-' +
+        randomHex(2).toUpperCase();
+      const meta = () => (db.userMeta[me.id] = db.userMeta[me.id] || {});
+      if (path === '/api/auth/switch-session' && req.method === 'POST') {
+        const tok = String(body.sessionToken || '');
+        const uid = await this.sessionUserId(tok);
+        const a = db.accounts.find(x => x.id === uid);
+        return a ? send(200, { ok: true, authenticated: true, user: pubUser(a) })
+                 : send(401, { error: 'Sessão expirada.' });
+      }
+      if (path === '/api/trust/status')
+        return send(200, { ok: true, test: true, operational: true,
+          reports: db.reports.length, tickets: db.tickets.length });
+      if (path === '/api/trust/transparency') {
+        const by = (arr, st) => arr.filter(x => x.status === st).length;
+        return send(200, { periodLabel: 'Ambiente de teste — números reais deste servidor',
+          reports: { total: db.reports.length, resolved: by(db.reports, 'resolved'),
+            dismissed: by(db.reports, 'dismissed'), coordinatedAlertsProtected: 0 },
+          strikes: { total: 0 },
+          appeals: { total: db.appeals.length, granted: by(db.appeals, 'granted'),
+            independentReviews: db.appeals.length },
+          lgpd: { total: db.lgpdRequests.length, completed: by(db.lgpdRequests, 'completed') },
+          incidents: { anpdReported: 0 } });
+      }
+      if (path === '/api/trust/me') {
+        if (!me) return send(200, { ok: true, standing: null, staff: null,
+          myTickets: [], myReports: [], myAppeals: [], safetyControls: null, supportTier: null });
+        return send(200, { ok: true,
+          standing: { accountStatus: 'good', reason: '', justification: '',
+            expiresAt: null, featureLocks: {}, strikes: [] },
+          staff: null, supportTier: { id: 'test', label: 'Teste', estimatedResponse: 'Até 72h úteis' },
+          myTickets: db.tickets.filter(t => t.userId === me.id),
+          myReports: db.reports.filter(r => r.reporterId === me.id),
+          myAppeals: db.appeals.filter(a => a.userId === me.id),
+          safetyControls: meta().safetyControls || null });
+      }
+      if (path === '/api/trust/reports' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Entre na sua conta para denunciar.' });
+        if (!String(body.targetLabel || body.targetId || '').trim())
+          return send(400, { error: 'Informe o @, link ou identificador do conteúdo denunciado.' });
+        const report = { id: 'rep_' + randomHex(8),
+          protocol: proto('TS'), reporterId: me.id,
+          targetType: String(body.targetType || 'post'), targetId: String(body.targetId || ''),
+          targetLabel: String(body.targetLabel || ''), reportedUserId: body.reportedUserId || '',
+          reportedHandle: body.reportedHandle || '', reason: String(body.reason || ''),
+          details: String(body.details || '').slice(0, 2000),
+          evidence: String(body.evidence || '').slice(0, 500),
+          status: 'open', createdAt: new Date().toISOString(),
+          autoTriageNotes: ['Triagem anti-abuso registrada no ambiente de teste.',
+            'Revisão contextual pendente — nenhuma conta é derrubada automaticamente.'] };
+        db.reports.unshift(report); await this.save();
+        return send(200, { ok: true, report });
+      }
+      if (path === '/api/trust/appeals' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Entre na sua conta para enviar um recurso.' });
+        if (String(body.justification || '').trim().length < 15)
+          return send(400, { error: 'Explique sua contestação com pelo menos 15 caracteres.' });
+        const appeal = { id: 'apl_' + randomHex(8),
+          protocol: proto('RC'), userId: me.id,
+          contestType: String(body.contestType || 'strike'),
+          targetRecordId: String(body.targetRecordId || ''),
+          justification: String(body.justification).slice(0, 2000),
+          independentReview: true, status: 'open', createdAt: new Date().toISOString() };
+        db.appeals.unshift(appeal); await this.save();
+        return send(200, { ok: true, appeal });
+      }
+      if (path === '/api/trust/safety-controls' && req.method === 'PUT') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        meta().safetyControls = { ...(meta().safetyControls || {}), ...body };
+        await this.save(); return send(200, { ok: true, safetyControls: meta().safetyControls });
+      }
+      if (path === '/api/support/tickets' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Entre na sua conta para abrir um chamado.' });
+        if (!String(body.subject || '').trim() || !String(body.message || '').trim())
+          return send(400, { error: 'Preencha assunto e descrição detalhada.' });
+        const now = new Date().toISOString();
+        const ticket = { id: 'tkt_' + randomHex(8),
+          protocol: proto('SUP'), userId: me.id,
+          channel: String(body.channel || 'help'), category: String(body.category || ''),
+          subject: String(body.subject).slice(0, 160), status: 'open',
+          tier: { estimatedResponse: 'Até 72h úteis' },
+          messages: [{ id: 'msg_' + randomHex(6),
+            senderName: me.name, isOfficialStaff: false,
+            text: String(body.message).slice(0, 4000), createdAt: now }],
+          createdAt: now, updatedAt: now };
+        db.tickets.unshift(ticket); await this.save();
+        return send(200, { ok: true, ticket });
+      }
+      const tktMsg = /^\/api\/support\/tickets\/([^/]+)\/messages$/.exec(path);
+      if (tktMsg && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const t = db.tickets.find(x => x.id === decodeURIComponent(tktMsg[1]) && x.userId === me.id);
+        if (!t) return send(404, { error: 'Chamado não encontrado.' });
+        if (!String(body.text || '').trim()) return send(400, { error: 'Escreva uma mensagem.' });
+        t.messages.push({ id: 'msg_' + randomHex(6),
+          senderName: me.name, isOfficialStaff: false,
+          text: String(body.text).slice(0, 4000), createdAt: new Date().toISOString() });
+        t.updatedAt = new Date().toISOString(); await this.save();
+        return send(200, { ok: true, ticket: t });
+      }
+      if (path === '/api/lgpd/summary') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        return send(200, { ok: true,
+          consents: { analyticsCookies: false, personalizedRecommendations: true,
+            regionalLocationFeed: false, ...(meta().consents || {}) },
+          requests: db.lgpdRequests.filter(r => r.userId === me.id) });
+      }
+      if (path === '/api/lgpd/consents' && req.method === 'PUT') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        meta().consents = { ...(meta().consents || {}), ...body }; await this.save();
+        return send(200, { ok: true, consents: meta().consents });
+      }
+      if (path === '/api/lgpd/requests' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (!body.identityConfirmed)
+          return send(400, { error: 'Marque a confirmação de titularidade da conta.' });
+        const now = Date.now();
+        const request = { id: 'lgpd_' + randomHex(8),
+          protocol: proto('LGPD'), userId: me.id,
+          rightType: String(body.rightType || 'access'),
+          details: String(body.details || '').slice(0, 2000), status: 'open',
+          responseNote: '', createdAt: new Date(now).toISOString(),
+          legalDeadlineAt: new Date(now + 15 * 24 * 60 * 60 * 1000).toISOString() };
+        db.lgpdRequests.unshift(request); await this.save();
+        return send(200, { ok: true, request });
+      }
+      if (path === '/api/lgpd/export' && req.method === 'GET') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const data = { exportedAt: new Date().toISOString(), test: true,
+          account: pubUser(me),
+          posts: db.state.posts.filter(p => p.authorId === me.id || p.userId === me.id),
+          reports: db.reports.filter(r => r.reporterId === me.id),
+          tickets: db.tickets.filter(t => t.userId === me.id),
+          lgpdRequests: db.lgpdRequests.filter(r => r.userId === me.id),
+          consents: meta().consents || {} };
+        return new Response(JSON.stringify(data, null, 2), { status: 200, headers: {
+          'Content-Type': 'application/json',
+          'Content-Disposition': 'attachment; filename="scorp-dados.json"',
+          'Access-Control-Allow-Origin': req.headers.get('origin') || '*',
+          'Access-Control-Allow-Credentials': 'true' } });
+      }
+      if (path === '/api/v1/keys' && req.method === 'GET') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        return send(200, { keys: db.apiKeys.filter(k => k.userId === me.id)
+          .map(({ hash, ...k }) => k) });
+      }
+      if (path === '/api/v1/keys' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const token = 'scorp_' + randomHex(24);
+        const key = { id: 'key_' + randomHex(8), userId: me.id,
+          name: String(body.name || 'Cliente Terceiro SCORP').slice(0, 80),
+          scopes: Array.isArray(body.scopes) ? body.scopes : ['read'],
+          prefix: token.slice(0, 12), createdAt: new Date().toISOString(),
+          hash: await sha256Hex(token) };
+        db.apiKeys.push(key); await this.save();
+        const { hash, ...pub } = key;
+        return send(200, { ok: true, token, key: pub });
+      }
+      const keyDel = /^\/api\/v1\/keys\/([^/]+)$/.exec(path);
+      if (keyDel && req.method === 'DELETE') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        db.apiKeys = db.apiKeys.filter(k => !(k.id === decodeURIComponent(keyDel[1]) && k.userId === me.id));
+        await this.save(); return send(200, { ok: true });
+      }
+      if (path === '/api/v1/timeline' && req.method === 'GET') {
+        const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') || '');
+        const bearerHash = bearer ? await sha256Hex(bearer[1].trim()) : null;
+        const keyOk = bearerHash && db.apiKeys.some(k => k.hash === bearerHash);
+        if (!me && !keyOk) return send(401, { error: 'Chave de API inválida ou ausente.' });
+        const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') || 5)));
+        return send(200, { ok: true, mode: url.searchParams.get('mode') || 'chronological',
+          posts: db.state.posts.slice(0, limit) });
+      }
+      const spChat = /^\/api\/spaces\/([^/]+)\/chat$/.exec(path);
+      if (spChat && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const sp = db.state.spaces.find(x => x.id === decodeURIComponent(spChat[1]));
+        if (!sp) return send(404, { error: 'Space não encontrado.' });
+        sp.chatMessages = sp.chatMessages || [];
+        if (!sp.chatMessages.some(m => m.id === body.id)) sp.chatMessages.push(body);
+        await this.save(); return send(200, { ok: true });
+      }
+      const spLive = /^\/api\/spaces\/([^/]+)\/live$/.exec(path);
+      if (spLive && req.method === 'GET') {
+        const sp = db.state.spaces.find(x => x.id === decodeURIComponent(spLive[1]));
+        if (!sp) return send(404, { error: 'Space não encontrado.' });
+        const ids = new Set([sp.hostId, ...(sp.speakerIds || []), ...(sp.listenerIds || [])]);
+        return send(200, { space: sp, updatedAt: db.updatedAt,
+          referencedPosts: [], participantUsers: db.state.users.filter(u => ids.has(u.id)) },
+          { 'X-State-Updated-At': db.updatedAt });
+      }
+      const spAudio = /^\/api\/spaces\/([^/]+)\/audio$/.exec(path);
+      if (spAudio) {
+        // Áudio do Space: chunks efêmeros em memória (não persistem no banco).
+        const room = this.spaceAudio[spAudio[1]] =
+          this.spaceAudio[spAudio[1]] || { seq: 0, chunks: [] };
+        if (req.method === 'POST') {
+          if (!me) return send(401, { error: 'Não autenticado.' });
+          if (String(body.data || '').length > 400000)
+            return send(413, { error: 'Chunk de áudio grande demais.' });
+          room.chunks.push({ seq: ++room.seq, userId: me.id,
+            mimeType: String(body.mimeType || 'audio/webm'), data: String(body.data || ''),
+            durationMs: Number(body.durationMs || 0), createdMs: Date.now() });
+          room.chunks = room.chunks.filter(c => Date.now() - c.createdMs < 30000).slice(-60);
+          return send(200, { ok: true, seq: room.seq });
+        }
+        const after = Number(url.searchParams.get('after') || 0);
+        const exclude = url.searchParams.get('excludeUserId') || '';
+        return send(200, { latestSeq: room.seq,
+          chunks: room.chunks.filter(c => c.seq > after && c.userId !== exclude) });
+      }
+      if (path.startsWith('/api/admin/'))
+        return send(403, { error: 'Acesso restrito à equipe autorizada do Scørp.' });
+      return send(404, { error: 'Rota não existe na API de teste.', path });
+    } catch (e) {
+      console.error('erro interno:', e);
+      return send(500, { error: 'Erro interno do servidor de teste. Tente de novo.' });
+    }
+  }
+}
+
+export default {
+  async fetch(req, env) {
+    // Estado único: todas as requisições vão para a mesma instância.
+    const stub = env.SCORP_STATE.get(env.SCORP_STATE.idFromName('main'));
+    return stub.fetch(req);
+  },
+};
