@@ -21,6 +21,13 @@ const MAX_BODY = 26_000_000; // upload máx. 25 MB + folga
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100_000;
 const UPLOAD_SLICE_CHARS = 100_000;
+// Gravação de Space: chunks persistidos no storage do DO em chaves
+// "rec:<spaceId>:<seq>:<parte>" + meta "recmeta:<spaceId>".
+// Tetos declarados: 12 MB de base64 (~9 MB de áudio) por Space,
+// retenção de 30 dias após o último chunk (limpeza preguiçosa no
+// acesso/escrita e imediata se o Space for apagado).
+const REC_MAX_CHARS = 12_000_000;
+const REC_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const emptyState = () => ({
   currentUserId: '', users: [], followingIds: [], followEdges: {},
@@ -104,7 +111,8 @@ export class ScorpState {
     this.env = env;
     this.db = null;
     this.chunks = {};      // uploads em partes, efêmero (instância)
-    this.spaceAudio = {};  // áudio de Space, efêmero (instância)
+    this.spaceAudio = {};  // áudio de Space ao vivo, efêmero (instância)
+    this.recMeta = {};     // cache da meta de gravações (persistida no storage)
     this.rlBuckets = new Map();
     this.persistError = null;
     this.lastPersistAt = null;
@@ -168,6 +176,58 @@ export class ScorpState {
       b64 += part;
     }
     return base64ToBytes(b64);
+  }
+
+
+  async loadRecMeta(spaceId) {
+    if (this.recMeta[spaceId]) return this.recMeta[spaceId];
+    const meta = await this.ctx.storage.get(`recmeta:${spaceId}`);
+    if (meta && typeof meta === 'object') { this.recMeta[spaceId] = meta; return meta; }
+    return null;
+  }
+  async deleteRecording(spaceId) {
+    const meta = await this.loadRecMeta(spaceId);
+    const keys = [`recmeta:${spaceId}`];
+    for (const c of (meta?.chunks || []))
+      for (let i = 0; i < (c.parts || 1); i++) keys.push(`rec:${spaceId}:${c.seq}:${i}`);
+    for (let i = 0; i < keys.length; i += 128)
+      await this.ctx.storage.delete(keys.slice(i, i + 128));
+    delete this.recMeta[spaceId];
+  }
+  // Persiste um chunk da gravação. Retorna {stored, truncated}.
+  async storeRecChunk(spaceId, chunk) {
+    let meta = await this.loadRecMeta(spaceId);
+    if (meta && Date.now() - (meta.updatedMs || 0) > REC_TTL_MS) {
+      await this.deleteRecording(spaceId); meta = null;
+    }
+    if (!meta) meta = { spaceId, chunks: [], totalChars: 0, truncated: false,
+      nextSeq: 1, createdMs: Date.now(), updatedMs: Date.now() };
+    // seq próprio da gravação: o seq ao vivo zera quando a instância
+    // do DO reinicia e colidiria com chunks já persistidos.
+    chunk = { ...chunk, seq: meta.nextSeq || (meta.chunks.length + 1) };
+    if (meta.truncated || meta.totalChars + chunk.data.length > REC_MAX_CHARS) {
+      if (!meta.truncated) {
+        meta.truncated = true; meta.updatedMs = Date.now();
+        await this.ctx.storage.put(`recmeta:${spaceId}`, meta);
+        this.recMeta[spaceId] = meta;
+      }
+      return { stored: false, truncated: true };
+    }
+    const parts = Math.max(1, Math.ceil(chunk.data.length / UPLOAD_SLICE_CHARS));
+    const batch = {};
+    for (let i = 0; i < parts; i++)
+      batch[`rec:${spaceId}:${chunk.seq}:${i}`] =
+        chunk.data.slice(i * UPLOAD_SLICE_CHARS, (i + 1) * UPLOAD_SLICE_CHARS);
+    await this.ctx.storage.put(batch);
+    meta.chunks.push({ seq: chunk.seq, userId: chunk.userId, mimeType: chunk.mimeType,
+      durationMs: chunk.durationMs, createdMs: chunk.createdMs, parts,
+      chars: chunk.data.length });
+    meta.nextSeq = chunk.seq + 1;
+    meta.totalChars += chunk.data.length;
+    meta.updatedMs = Date.now();
+    await this.ctx.storage.put(`recmeta:${spaceId}`, meta);
+    this.recMeta[spaceId] = meta;
+    return { stored: true, truncated: false };
   }
 
   syncUserIntoState(a) {
@@ -711,16 +771,71 @@ export class ScorpState {
           if (!me) return send(401, { error: 'Não autenticado.' });
           if (String(body.data || '').length > 400000)
             return send(413, { error: 'Chunk de áudio grande demais.' });
-          room.chunks.push({ seq: ++room.seq, userId: me.id,
+          const chunk = { seq: ++room.seq, userId: me.id,
             mimeType: String(body.mimeType || 'audio/webm'), data: String(body.data || ''),
-            durationMs: Number(body.durationMs || 0), createdMs: Date.now() });
+            durationMs: Number(body.durationMs || 0), createdMs: Date.now() };
+          room.chunks.push(chunk);
           room.chunks = room.chunks.filter(c => Date.now() - c.createdMs < 30000).slice(-60);
-          return send(200, { ok: true, seq: room.seq });
+          // Gravação de verdade: Space existente e gravado (isRecorded
+          // !== false, mesmo padrão do bundle) persiste o chunk.
+          let recording = { stored: false, truncated: false };
+          const spRec = db.state.spaces.find(x => x.id === decodeURIComponent(spAudio[1]));
+          if (spRec && spRec.isRecorded !== false && chunk.data &&
+              !(db.state.deletedSpaceIds || []).includes(spRec.id)) {
+            try { recording = await this.storeRecChunk(spRec.id, chunk); }
+            catch (e) { console.error('gravação falhou:', e?.message || e); }
+          }
+          return send(200, { ok: true, seq: room.seq, recording });
         }
         const after = Number(url.searchParams.get('after') || 0);
         const exclude = url.searchParams.get('excludeUserId') || '';
         return send(200, { latestSeq: room.seq,
           chunks: room.chunks.filter(c => c.seq > after && c.userId !== exclude) });
+      }
+
+      const spRec = /^\/api\/spaces\/([^/]+)\/recording$/.exec(path);
+      if (spRec) {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const spaceId = decodeURIComponent(spRec[1]);
+        const sp = db.state.spaces.find(x => x.id === spaceId);
+        if ((db.state.deletedSpaceIds || []).includes(spaceId)) {
+          await this.deleteRecording(spaceId);
+          return send(404, { error: 'Space não encontrado.' });
+        }
+        if (req.method === 'DELETE') {
+          if (!sp || sp.hostId !== me.id)
+            return send(403, { error: 'Só o anfitrião apaga a gravação.' });
+          await this.deleteRecording(spaceId);
+          return send(200, { ok: true });
+        }
+        if (req.method !== 'GET') return send(405, { error: 'Método não suportado.' });
+        let meta = await this.loadRecMeta(spaceId);
+        if (meta && Date.now() - (meta.updatedMs || 0) > REC_TTL_MS) {
+          await this.deleteRecording(spaceId); meta = null;
+        }
+        if (!meta || !meta.chunks.length)
+          return send(200, { ok: true, spaceId, chunks: [], totalDurationMs: 0,
+            truncated: false, limits: { maxChars: REC_MAX_CHARS, retentionDays: 30 } });
+        const after = Number(url.searchParams.get('after') || 0);
+        const wanted = meta.chunks.filter(c => c.seq > after);
+        const keys = [];
+        for (const c of wanted)
+          for (let i = 0; i < (c.parts || 1); i++) keys.push(`rec:${spaceId}:${c.seq}:${i}`);
+        const found = new Map();
+        for (let i = 0; i < keys.length; i += 128) {
+          const part = await this.ctx.storage.get(keys.slice(i, i + 128));
+          for (const [k, v] of part) found.set(k, v);
+        }
+        const chunks = wanted.map(c => {
+          let data = '';
+          for (let i = 0; i < (c.parts || 1); i++) data += found.get(`rec:${spaceId}:${c.seq}:${i}`) || '';
+          return { seq: c.seq, userId: c.userId, mimeType: c.mimeType,
+            durationMs: c.durationMs, createdMs: c.createdMs, data };
+        }).filter(c => c.data);
+        return send(200, { ok: true, spaceId, chunks,
+          totalDurationMs: meta.chunks.reduce((a, c) => a + (c.durationMs || 0), 0),
+          truncated: !!meta.truncated,
+          limits: { maxChars: REC_MAX_CHARS, retentionDays: 30 } });
       }
       if (path.startsWith('/api/admin/'))
         return send(403, { error: 'Acesso restrito à equipe autorizada do Scørp.' });
