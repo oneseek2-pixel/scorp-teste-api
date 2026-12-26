@@ -101,6 +101,7 @@ const pubUser = (a, viewerId) => ({
   birthDate: viewerId === a.id ? (a.birthDate || '') : '', joinedDate: 'dezembro de 2026',
   verified: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : 'none', followersCount: 0, followingCount: 0,
   premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
+  profileRing: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? (a.profileRing || null) : null,
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
 });
 const COLLECTIONS = ['posts', 'users', 'spaces', 'communities', 'lists', 'conversations', 'notifications',
@@ -651,7 +652,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 13, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 14, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -801,6 +802,20 @@ export class ScorpState {
         return send(200, { tips,
           receivedBrl: sum(tips.filter(t => t.creatorId === me.id)),
           sentBrl: sum(tips.filter(t => t.senderId === me.id)) });
+      }
+      if (path === '/api/profile/ring' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const RINGS = ['none','blue','red','purple','orange','green','gold','gradient'];
+        const ring = String(body.ring || '');
+        if (!RINGS.includes(ring))
+          return send(400, { error: 'Arco inválido.' });
+        const prem = me.premiumTier === 'premium' && me.premiumExpiresAt &&
+          Date.parse(me.premiumExpiresAt) > Date.now();
+        if (!prem)
+          return send(403, { error: 'O arco do perfil é só para Premium.' });
+        me.profileRing = ring === 'none' ? null : ring;
+        this.syncUserIntoState(me); await this.save();
+        return send(200, { ok: true, profileRing: me.profileRing });
       }
       if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
       if (path === '/api/premium/redeem' && req.method === 'POST') {

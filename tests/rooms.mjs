@@ -39,7 +39,7 @@ const j = async (method, p, body, token) => {
 };
 
 const h = await j('GET', '/api/health');
-ok('health version=13', h.data.version === 13, JSON.stringify(h.data));
+ok('health version=14', h.data.version === 14, JSON.stringify(h.data));
 
 const regA = await j('POST', '/api/auth/register',
   { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1' });
@@ -401,6 +401,11 @@ await j('DELETE', '/api/rooms/' + gid + '/messages/' +
   mImg.data.message.id, undefined, tokA);
 ok('apagar mensagem apaga imagem -> 404',
   (await getUp(chatImg.data.url, tokA)) === 404);
+
+ok('arco sem Premium -> 403',
+  (await j('POST', '/api/profile/ring', { ring: 'gold' }, tokB)).status === 403);
+ok('arco invalido -> 400',
+  (await j('POST', '/api/profile/ring', { ring: 'neon' }, tokB)).status === 400);
 
 console.log(`\n${pass} passaram, ${fail} falharam`);
 process.exit(fail ? 1 : 0);
