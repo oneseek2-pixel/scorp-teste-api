@@ -308,6 +308,18 @@ export class ScorpState {
     const m = (room.members || []).find(x => x.id === userId);
     return m ? m.role : null;
   }
+  // v15: convite (codigo guardado na sala; so o dono ve no summary),
+  // cargos owner/admin/moderator/member e mensagem fixada (snapshot).
+  roomInviteValid(room, code) {
+    return !!room.inviteCode && typeof code === 'string' && code.length > 0 &&
+      timingSafeEqualStr(code, room.inviteCode);
+  }
+  roomPinnedSnapshot(msg) {
+    const a = this.db.accounts.find(x => x.id === msg.authorId);
+    return { id: msg.id, authorId: msg.authorId,
+      authorName: a ? a.name : (msg.authorName || 'Conta removida'),
+      text: msg.text || '', hasImage: !!msg.imageUrl };
+  }
   roomReserved(name, handle) {
     const norm = String(name || '').toLowerCase().replace(/ø/g, 'o')
       .replace(/[^a-z0-9]/g, '');
@@ -329,7 +341,7 @@ export class ScorpState {
       return { ok: false };
     return { ok: true, value: String(v) };
   }
-  roomSummary(room, me) {
+  roomSummary(room, me, opts = {}) {
     const role = me ? this.roomRole(room, me.id) : null;
     const ow = this.db ? this.db.accounts.find(a => a.id === room.ownerId) : null;
     return { id: room.id, kind: room.kind, name: room.name,
@@ -343,6 +355,10 @@ export class ScorpState {
         avatarUrl: ow.avatar || './assets/default_avatar.svg' } : null,
       memberCount: (room.members || []).length,
       joined: !!role, role,
+      pinnedMessage: room.pinnedMessage || null,
+      inviteCode: (me && room.ownerId === me.id) ? (room.inviteCode || null) : null,
+      preview: !role && (room.visibility === 'public' || !!opts.inviteValid),
+      canJoin: !role && (room.visibility === 'public' || !!opts.inviteValid),
       lastMessage: room.lastMessage || null,
       updatedAt: room.updatedAt, createdAt: room.createdAt };
   }
@@ -652,7 +668,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 14, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 15, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -911,10 +927,15 @@ export class ScorpState {
       }
       const up = /^\/api\/uploads\/(.+)$/.exec(path);
       if (up && db.uploads[up[1]] && db.uploads[up[1]].roomId) {
-        // Imagem de grupo/canal: so membro le (privado nao vaza).
+        // Imagem de grupo/canal (v15): membro le; previa de sala
+        // publica (logado) le; privada so com ?invite=CODIGO valido
+        // ou sendo membro. Sem acesso: 404 (nem confirma que existe).
         await this.ensureRooms();
         const room = this.findRoom(db.uploads[up[1]].roomId);
-        if (!me || !room || !this.roomRole(room, me.id))
+        const inviteOk = room &&
+          this.roomInviteValid(room, url.searchParams.get('invite') || '');
+        if (!me || !room || !(this.roomRole(room, me.id) ||
+            room.visibility === 'public' || inviteOk))
           return send(404, { error: 'Arquivo não encontrado.' });
       }
       if (up && db.uploads[up[1]]) {
@@ -1237,9 +1258,10 @@ export class ScorpState {
           limits: { maxChars: REC_MAX_CHARS, retentionDays: 30 } });
       }
       /* ---- Grupos e canais na DM (v11) ----
-         Privado de terceiro: 404 em tudo (nem existe para quem nao e
-         membro). Publico nao-membro: so summary; ler/postar exige
-         entrar (canal: postar so dono/admin). Dono nao sai: apaga. */
+         v15: privado sem convite = 404 puro p/ nao-membro; com convite
+         valido = previa (chat + Entrar). Publico nao-membro = previa.
+         Postar/reagir/ler paginado exige entrar (canal: dono/admin
+         publicam, moderador so modera). Dono nao sai: apaga. */
       if (path === '/api/rooms' || path.startsWith('/api/rooms/')) {
         if (!me) return send(401, { error: 'Faça login para usar grupos e canais.' });
         await this.ensureRooms();
@@ -1277,6 +1299,7 @@ export class ScorpState {
           const room = { id: 'room_' + randomHex(8), kind, name, description,
             visibility, handle, ownerId: me.id, photoUrl: photo.value,
             members: [{ id: me.id, role: 'owner', joinedAt: now }],
+            pinnedMessage: null, inviteCode: null,
             lastMessage: null, nextSeq: 1, lastAtMs: 0,
             createdAt: now, updatedAt: now };
           rooms.push(room);
@@ -1303,22 +1326,42 @@ export class ScorpState {
           });
           return send(200, { rooms: visible.slice(0, 200).map(r => this.roomSummary(r, me)) });
         }
-        const roomM = /^\/api\/rooms\/([^/]+)(?:\/(join|leave|messages)(?:\/([^/]+)(?:\/(react))?)?)?$/.exec(path);
+        const roomM = /^\/api\/rooms\/([^/]+)(?:\/(join|leave|messages|pin|invite|members)(?:\/([^/]+)(?:\/(react|role))?)?)?$/.exec(path);
         if (!roomM) return notFound();
         const room = this.findRoom(decodeURIComponent(roomM[1]));
         if (!room) return notFound();
         const role = this.roomRole(room, me.id);
         const isMember = !!role;
-        // Privado de terceiro nao existe para quem pede.
-        if (room.visibility === 'private' && !isMember) return notFound();
         const sub = roomM[2], mid = roomM[3] ? decodeURIComponent(roomM[3]) : null;
+        // Convite v15: ?invite= na previa, {invite} no join.
+        const suppliedInvite = url.searchParams.get('invite') ||
+          (typeof body.invite === 'string' ? body.invite : '');
+        const inviteValid = this.roomInviteValid(room, suppliedInvite);
+        // Privado de terceiro nao existe para quem pede (404 puro),
+        // exceto previa com convite valido e join: sem codigo 404,
+        // codigo errado/revogado 403, valido entra.
+        if (room.visibility === 'private' && !isMember) {
+          const isPreviewGet = !sub && req.method === 'GET' && inviteValid;
+          const isJoin = sub === 'join' && req.method === 'POST';
+          if (!isPreviewGet && !isJoin) return notFound();
+          if (isJoin && !suppliedInvite) return notFound();
+          if (isJoin && !inviteValid)
+            return send(403, { error: 'Convite inválido ou revogado.' });
+        }
         if (!sub && req.method === 'GET') {
-          if (!isMember)
-            return send(200, { room: this.roomSummary(room, me), members: [], messages: [] });
+          if (!isMember) {
+            // Previa (publico ou privado com convite): chat visivel,
+            // botao Entrar no cliente (preview/canJoin), sem virar
+            // membro e sem lista de membros.
+            const msgs = await this.loadRoomMsgs(room.id);
+            return send(200, { room: this.roomSummary(room, me, { inviteValid }),
+              members: [], membersOffset: 0, hasMoreMembers: false,
+              messages: msgs.slice(-50).map(m => this.roomMessageOut(m, me)) });
+          }
           const mLimit = Math.min(50, Math.max(1,
             Number(url.searchParams.get('membersLimit')) || 50));
           const mOffset = Math.max(0, Number(url.searchParams.get('membersOffset')) || 0);
-          const rank = { owner: 0, admin: 1, member: 2 };
+          const rank = { owner: 0, admin: 1, moderator: 2, member: 3 };
           const byId = new Map(db.accounts.map(a => [a.id, a]));
           const mq = String(url.searchParams.get('membersQ') || '').trim().toLowerCase();
           const pool = mq ? room.members.filter(m => {
@@ -1327,7 +1370,7 @@ export class ScorpState {
               a.username.toLowerCase().includes(mq.replace(/^@/, '')));
           }) : room.members;
           const sorted = [...pool].sort((a, b) =>
-            (rank[a.role] - rank[b.role]) ||
+            ((rank[a.role] ?? 3) - (rank[b.role] ?? 3)) ||
             String(a.joinedAt).localeCompare(String(b.joinedAt)));
           const members = sorted.slice(mOffset, mOffset + mLimit).map(m => {
             const a = byId.get(m.id);
@@ -1342,8 +1385,8 @@ export class ScorpState {
             messages: msgs.slice(-50).map(m => this.roomMessageOut(m, me)) });
         }
         if (!sub && req.method === 'PATCH') {
-          if (room.ownerId !== me.id)
-            return send(403, { error: 'Só o dono edita o grupo ou canal.' });
+          if (role !== 'owner' && role !== 'admin')
+            return send(403, { error: 'Só o dono e admins editam o grupo ou canal.' });
           const nextName = body.name !== undefined ? String(body.name || '').trim() : room.name;
           const nextHandle = body.handle !== undefined
             ? (body.handle === null || String(body.handle).trim() === '' ? null
@@ -1421,7 +1464,72 @@ export class ScorpState {
             await this.saveRooms();
             this.emitRooms('left', room.id);
           }
-          return send(200, { room: this.roomSummary(room, me) });
+          return send(200, { room: this.roomSummary(room, me, { inviteValid }) });
+        }
+        if (sub === 'pin' && !mid && req.method === 'POST') {
+          if (!['owner', 'admin', 'moderator'].includes(role))
+            return send(403, { error: 'Só o dono, admins e moderadores fixam mensagens.' });
+          const messageId = String(body.messageId || '');
+          if (!messageId)
+            return send(400, { error: 'Informe messageId para fixar.' });
+          const msgs = await this.loadRoomMsgs(room.id);
+          const msg = msgs.find(m => m.id === messageId);
+          if (!msg) return send(404, { error: 'Mensagem não encontrada nesta sala.' });
+          room.pinnedMessage = this.roomPinnedSnapshot(msg);
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('pinned', room.id);
+          return send(200, { room: this.roomSummary(room, me),
+            pinnedMessage: room.pinnedMessage });
+        }
+        if (sub === 'pin' && !mid && req.method === 'DELETE') {
+          if (!['owner', 'admin', 'moderator'].includes(role))
+            return send(403, { error: 'Só o dono, admins e moderadores desafixam mensagens.' });
+          room.pinnedMessage = null;
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('unpinned', room.id);
+          return send(200, { ok: true, room: this.roomSummary(room, me),
+            pinnedMessage: null });
+        }
+        if (sub === 'invite' && !mid && req.method === 'POST') {
+          if (room.ownerId !== me.id)
+            return send(403, { error: 'Só o dono gera o link de convite.' });
+          room.inviteCode = randomHex(16);
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('invite', room.id);
+          return send(200, { room: this.roomSummary(room, me),
+            inviteCode: room.inviteCode });
+        }
+        if (sub === 'invite' && !mid && req.method === 'DELETE') {
+          if (room.ownerId !== me.id)
+            return send(403, { error: 'Só o dono revoga o link de convite.' });
+          room.inviteCode = null;
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('invite-revoked', room.id);
+          return send(200, { ok: true, room: this.roomSummary(room, me),
+            inviteCode: null });
+        }
+        if (sub === 'members' && mid && roomM[4] === 'role' && req.method === 'PATCH') {
+          if (role !== 'owner' && role !== 'admin')
+            return send(403, { error: 'Só o dono e admins mudam cargos.' });
+          const newRole = String(body.role || '');
+          if (!['admin', 'moderator', 'member'].includes(newRole))
+            return send(400, { error: 'Cargo inválido: use admin, moderator ou member.' });
+          const target = (room.members || []).find(m => m.id === mid);
+          if (!target) return send(404, { error: 'Membro não encontrado nesta sala.' });
+          if (target.id === room.ownerId || target.role === 'owner')
+            return send(403, { error: 'O cargo do dono não muda.' });
+          if (role === 'admin' && target.role === 'admin')
+            return send(403, { error: 'Admin não mexe no cargo de outro admin.' });
+          target.role = newRole;
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('role', room.id);
+          return send(200, { room: this.roomSummary(room, me),
+            member: { id: target.id, role: target.role } });
         }
         if (sub === 'messages' && !mid && req.method === 'POST') {
           if (!isMember)
@@ -1521,8 +1629,11 @@ export class ScorpState {
           const msgs = await this.loadRoomMsgs(room.id);
           const msg = msgs.find(m => m.id === mid);
           if (!msg) return send(404, { error: 'Mensagem não encontrada.' });
-          if (msg.authorId !== me.id && room.ownerId !== me.id)
-            return send(403, { error: 'Só o autor ou o dono da sala apaga a mensagem.' });
+          if (msg.authorId !== me.id &&
+              !['owner', 'admin', 'moderator'].includes(role))
+            return send(403, { error: 'Só o autor, o dono, admins e moderadores apagam a mensagem.' });
+          if (room.pinnedMessage && room.pinnedMessage.id === mid)
+            room.pinnedMessage = null;
           this.roomMsgs.set(room.id, msgs.filter(m => m.id !== mid));
           if (msg.imageUrl) {
             const im = /^\/api\/uploads\/([a-f0-9]{20})$/

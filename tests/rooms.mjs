@@ -39,7 +39,7 @@ const j = async (method, p, body, token) => {
 };
 
 const h = await j('GET', '/api/health');
-ok('health version=14', h.data.version === 14, JSON.stringify(h.data));
+ok('health version=15', h.data.version === 15, JSON.stringify(h.data));
 
 const regA = await j('POST', '/api/auth/register',
   { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1' });
@@ -77,7 +77,10 @@ const buscaKind = await j('GET', '/api/rooms?kind=channel', undefined, tokB);
 ok('filtro kind=channel não traz grupo', !buscaKind.data.rooms.some(r => r.id === gid));
 
 const preview = await j('GET', '/api/rooms/' + gid, undefined, tokB);
-ok('não-membro em público: só summary', preview.status === 200 &&
+ok('não-membro em público: prévia preview/canJoin, sem membros', preview.status === 200 &&
+  preview.data.room.preview === true && preview.data.room.canJoin === true &&
+  preview.data.room.joined === false && preview.data.room.inviteCode === null &&
+  preview.data.room.pinnedMessage === null &&
   preview.data.members.length === 0 && preview.data.messages.length === 0);
 ok('não-membro postar -> 403', (await j('POST', `/api/rooms/${gid}/messages`,
   { text: 'oi' }, tokB)).status === 403);
@@ -380,8 +383,8 @@ ok('membro le imagem da sala', (await getUp(chatImg.data.url, tokB)) === 200);
 const regC = await j('POST', '/api/auth/register',
   { name: 'Cida Sala', username: 'cida_sala',
     email: 'cida@sala.dev', password: 'segredo4' });
-ok('nao-membro nao le imagem da sala -> 404',
-  (await getUp(chatImg.data.url, regC.data.token)) === 404);
+ok('v15: nao-membro logado le imagem da previa publica',
+  (await getUp(chatImg.data.url, regC.data.token)) === 200);
 ok('sem login nao le imagem da sala -> 404',
   (await getUp(chatImg.data.url, null)) === 404);
 const chatTxt = await chatUp(tokA, 'text/plain', 100);
@@ -406,6 +409,227 @@ ok('arco sem Premium -> 403',
   (await j('POST', '/api/profile/ring', { ring: 'gold' }, tokB)).status === 403);
 ok('arco invalido -> 400',
   (await j('POST', '/api/profile/ring', { ring: 'neon' }, tokB)).status === 400);
+
+
+// ---- v15: fixar, cargos, convite, previa ----
+const tokC = regC.data.token, idC = regC.data.user.id;
+const regD = await j('POST', '/api/auth/register',
+  { name: 'Davi Sala', username: 'davi_sala', email: 'davi@sala.dev', password: 'segredo5' });
+const regE = await j('POST', '/api/auth/register',
+  { name: 'Eva Sala', username: 'eva_sala', email: 'eva@sala.dev', password: 'segredo6' });
+const tokD = regD.data.token, tokE = regE.data.token, idD = regD.data.user.id;
+
+const priv = await j('POST', '/api/rooms',
+  { kind: 'group', name: 'Clube Privado V15', visibility: 'private' }, tokA);
+const privId = priv.data.room.id;
+ok('v15: sala nasce pinnedMessage/inviteCode null, membro sem previa',
+  priv.status === 201 && priv.data.room.pinnedMessage === null &&
+  priv.data.room.inviteCode === null && priv.data.room.preview === false &&
+  priv.data.room.canJoin === false);
+const pm1 = await j('POST', `/api/rooms/${privId}/messages`, { text: 'regra do clube' }, tokA);
+const pm2 = await j('POST', `/api/rooms/${privId}/messages`, { text: 'segunda mensagem' }, tokA);
+
+ok('v15: privado fora da busca de nao-membro',
+  !(await j('GET', '/api/rooms?q=Clube%20Privado', undefined, tokB))
+    .data.rooms.some(r => r.id === privId));
+const priv404 = await j('GET', '/api/rooms/' + privId, undefined, tokB);
+ok('v15: privado sem link -> 404 puro (sem nome/mensagens)',
+  priv404.status === 404 && !JSON.stringify(priv404.data).includes('Clube'));
+ok('v15: privado link errado -> 404',
+  (await j('GET', `/api/rooms/${privId}?invite=errado`, undefined, tokB)).status === 404);
+ok('v15: join privado sem codigo -> 404',
+  (await j('POST', `/api/rooms/${privId}/join`, {}, tokB)).status === 404);
+ok('v15: join privado codigo errado -> 403',
+  (await j('POST', `/api/rooms/${privId}/join`, { invite: 'errado' }, tokB)).status === 403);
+ok('v15: nao-membro gerar convite em privado -> 404',
+  (await j('POST', `/api/rooms/${privId}/invite`, {}, tokB)).status === 404);
+
+const inv1 = await j('POST', `/api/rooms/${privId}/invite`, {}, tokA);
+ok('v15: dono gera convite (room.inviteCode = codigo)',
+  inv1.status === 200 && typeof inv1.data.inviteCode === 'string' &&
+  inv1.data.inviteCode.length >= 24 &&
+  inv1.data.room.inviteCode === inv1.data.inviteCode);
+const inv2 = await j('POST', `/api/rooms/${privId}/invite`, {}, tokA);
+ok('v15: gerar de novo rotaciona', inv2.status === 200 &&
+  inv2.data.inviteCode !== inv1.data.inviteCode);
+const code = inv2.data.inviteCode;
+ok('v15: codigo antigo nao abre previa -> 404',
+  (await j('GET', `/api/rooms/${privId}?invite=${inv1.data.inviteCode}`, undefined, tokB)).status === 404);
+ok('v15: codigo antigo nao entra -> 403',
+  (await j('POST', `/api/rooms/${privId}/join`, { invite: inv1.data.inviteCode }, tokB)).status === 403);
+
+const pin1 = await j('POST', `/api/rooms/${privId}/pin`,
+  { messageId: pm1.data.message.id }, tokA);
+ok('v15: dono fixa -> snapshot completo',
+  pin1.status === 200 && pin1.data.room.pinnedMessage.id === pm1.data.message.id &&
+  pin1.data.pinnedMessage.authorId === idA &&
+  pin1.data.pinnedMessage.authorName === 'Ana Sala' &&
+  pin1.data.pinnedMessage.text === 'regra do clube' &&
+  pin1.data.pinnedMessage.hasImage === false, JSON.stringify(pin1.data));
+ok('v15: fixar sem messageId -> 400',
+  (await j('POST', `/api/rooms/${privId}/pin`, {}, tokA)).status === 400);
+ok('v15: fixar mensagem inexistente -> 404',
+  (await j('POST', `/api/rooms/${privId}/pin`, { messageId: 'rm_nada' }, tokA)).status === 404);
+
+const privPreview = await j('GET', `/api/rooms/${privId}?invite=${code}`, undefined, tokB);
+ok('v15: previa privada com link: chat + Entrar, sem virar membro',
+  privPreview.status === 200 && privPreview.data.room.preview === true &&
+  privPreview.data.room.canJoin === true &&
+  privPreview.data.room.joined === false &&
+  privPreview.data.room.inviteCode === null &&
+  privPreview.data.room.pinnedMessage.id === pm1.data.message.id &&
+  privPreview.data.messages.length === 2 && privPreview.data.members.length === 0);
+ok('v15: previa nao virou membro (postar em privado -> 404)',
+  (await j('POST', `/api/rooms/${privId}/messages`, { text: 'oi' }, tokB)).status === 404);
+
+const privJoin = await j('POST', `/api/rooms/${privId}/join`, { invite: code }, tokB);
+ok('v15: join com link entra como member, sem previa/inviteCode',
+  privJoin.status === 200 && privJoin.data.room.role === 'member' &&
+  privJoin.data.room.preview === false && privJoin.data.room.canJoin === false &&
+  privJoin.data.room.inviteCode === null);
+ok('v15: membro comum fixar -> 403',
+  (await j('POST', `/api/rooms/${privId}/pin`, { messageId: pm2.data.message.id }, tokB)).status === 403);
+ok('v15: membro comum desafixar -> 403',
+  (await j('DELETE', `/api/rooms/${privId}/pin`, undefined, tokB)).status === 403);
+ok('v15: membro comum gerar convite -> 403',
+  (await j('POST', `/api/rooms/${privId}/invite`, {}, tokB)).status === 403);
+ok('v15: membro comum mudar cargo -> 403',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'admin' }, tokB)).status === 403);
+ok('v15: membro comum editar sala -> 403',
+  (await j('PATCH', '/api/rooms/' + privId, { name: 'Hack' }, tokB)).status === 403);
+ok('v15: cargo invalido -> 400',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'owner' }, tokA)).status === 400);
+ok('v15: cargo de nao-membro -> 404',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idD}/role`, { role: 'admin' }, tokA)).status === 404);
+ok('v15: dono nao muda o proprio cargo -> 403',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idA}/role`, { role: 'member' }, tokA)).status === 403);
+
+const promMod = await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`,
+  { role: 'moderator' }, tokA);
+ok('v15: dono promove moderador', promMod.status === 200 &&
+  promMod.data.member.role === 'moderator');
+const privDetail = await j('GET', '/api/rooms/' + privId, undefined, tokA);
+ok('v15: members[].role moderator + dono ve inviteCode',
+  privDetail.data.members.find(m => m.id === idB)?.role === 'moderator' &&
+  privDetail.data.room.inviteCode === code);
+const pin2 = await j('POST', `/api/rooms/${privId}/pin`,
+  { messageId: pm2.data.message.id }, tokB);
+ok('v15: moderador fixa (substitui a anterior)',
+  pin2.status === 200 && pin2.data.pinnedMessage.id === pm2.data.message.id);
+ok('v15: moderador editar sala -> 403',
+  (await j('PATCH', '/api/rooms/' + privId, { name: 'Hack' }, tokB)).status === 403);
+ok('v15: moderador mudar cargo -> 403',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'admin' }, tokB)).status === 403);
+const pm3 = await j('POST', `/api/rooms/${privId}/messages`, { text: 'apaga eu' }, tokA);
+ok('v15: moderador apaga mensagem alheia',
+  (await j('DELETE', `/api/rooms/${privId}/messages/${pm3.data.message.id}`, undefined, tokB)).status === 200);
+const unpin = await j('DELETE', `/api/rooms/${privId}/pin`, undefined, tokB);
+ok('v15: moderador desafixa', unpin.status === 200 &&
+  unpin.data.pinnedMessage === null && unpin.data.room.pinnedMessage === null);
+await j('POST', `/api/rooms/${privId}/pin`, { messageId: pm1.data.message.id }, tokA);
+ok('v15: apagar a fixada limpa o pin',
+  (await j('DELETE', `/api/rooms/${privId}/messages/${pm1.data.message.id}`, undefined, tokA)).status === 200 &&
+  (await j('GET', '/api/rooms/' + privId, undefined, tokA)).data.room.pinnedMessage === null);
+
+// admin no privado
+await j('POST', `/api/rooms/${privId}/join`, { invite: code }, tokC);
+ok('v15: dono promove admin',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idC}/role`, { role: 'admin' }, tokA)).status === 200);
+const adminEdit = await j('PATCH', '/api/rooms/' + privId,
+  { description: 'editado pela admin' }, tokC);
+ok('v15: admin edita sala', adminEdit.status === 200 &&
+  adminEdit.data.room.description === 'editado pela admin' &&
+  adminEdit.data.room.inviteCode === null);
+ok('v15: admin gerar convite -> 403 (so dono)',
+  (await j('POST', `/api/rooms/${privId}/invite`, {}, tokC)).status === 403);
+ok('v15: admin apagar sala -> 403 (so dono)',
+  (await j('DELETE', '/api/rooms/' + privId, undefined, tokC)).status === 403);
+ok('v15: admin nao mexe no dono -> 403',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idA}/role`, { role: 'member' }, tokC)).status === 403);
+ok('v15: admin rebaixa moderador p/ member',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'member' }, tokC)).status === 200);
+ok('v15: admin promove member p/ moderator',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'moderator' }, tokC)).status === 200);
+ok('v15: admin promove moderator p/ admin',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'admin' }, tokC)).status === 200);
+ok('v15: admin nao mexe em outro admin -> 403',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'member' }, tokC)).status === 403);
+ok('v15: dono rebaixa admin p/ moderator',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'moderator' }, tokA)).status === 200);
+const ordem = await j('GET', '/api/rooms/' + privId, undefined, tokA);
+ok('v15: membros ordenados owner>admin>moderator',
+  ordem.data.members.map(m => m.role).join(',') === 'owner,admin,moderator',
+  ordem.data.members.map(m => m.role).join(','));
+
+// imagem privada: sem acesso 404, com convite le
+const privImg = await chatUp(tokA);
+const pmImg = await j('POST', `/api/rooms/${privId}/messages`,
+  { text: 'foto do clube', imageUrl: privImg.data.url, imageW: 10, imageH: 10 }, tokA);
+ok('v15: imagem no privado posta', pmImg.status === 201);
+ok('v15: imagem privada sem acesso -> 404',
+  (await getUp(privImg.data.url, tokD)) === 404);
+ok('v15: imagem privada com ?invite= valido -> 200',
+  (await getUp(privImg.data.url + '?invite=' + code, tokD)) === 200);
+ok('v15: imagem privada convite errado -> 404',
+  (await getUp(privImg.data.url + '?invite=errado', tokD)) === 404);
+const pinImg = await j('POST', `/api/rooms/${privId}/pin`,
+  { messageId: pmImg.data.message.id }, tokC);
+ok('v15: admin fixa; snapshot hasImage=true',
+  pinImg.status === 200 && pinImg.data.pinnedMessage.hasImage === true);
+
+// revogar invalida
+ok('v15: admin revogar convite -> 403',
+  (await j('DELETE', `/api/rooms/${privId}/invite`, undefined, tokC)).status === 403);
+const revoke = await j('DELETE', `/api/rooms/${privId}/invite`, undefined, tokA);
+ok('v15: dono revoga', revoke.status === 200 &&
+  revoke.data.inviteCode === null && revoke.data.room.inviteCode === null);
+ok('v15: revogado nao abre previa -> 404',
+  (await j('GET', `/api/rooms/${privId}?invite=${code}`, undefined, tokE)).status === 404);
+ok('v15: revogado nao entra -> 403',
+  (await j('POST', `/api/rooms/${privId}/join`, { invite: code }, tokE)).status === 403);
+ok('v15: imagem privada apos revogar -> 404',
+  (await getUp(privImg.data.url + '?invite=' + code, tokD)) === 404);
+ok('v15: admin pode sair', (await j('POST', `/api/rooms/${privId}/leave`, {}, tokC)).status === 200);
+ok('v15: moderador pode sair', (await j('POST', `/api/rooms/${privId}/leave`, {}, tokB)).status === 200);
+
+// canal publico: previa, moderador nao publica, admin publica
+const ch = await j('POST', '/api/rooms',
+  { kind: 'channel', name: 'Canal V15', visibility: 'public' }, tokA);
+const chId = ch.data.room.id;
+const chMsg = await j('POST', `/api/rooms/${chId}/messages`, { text: 'post do canal' }, tokA);
+ok('v15: canal publico aparece na pesquisa de nao-membro',
+  (await j('GET', '/api/rooms?q=Canal%20V15', undefined, tokD))
+    .data.rooms.some(r => r.id === chId && r.preview === true && r.canJoin === true));
+const chPreview = await j('GET', '/api/rooms/' + chId, undefined, tokD);
+ok('v15: previa canal publico com mensagens + Entrar',
+  chPreview.status === 200 && chPreview.data.room.preview === true &&
+  chPreview.data.room.canJoin === true &&
+  chPreview.data.messages.some(m => m.text === 'post do canal'));
+ok('v15: join publico sem codigo entra',
+  (await j('POST', `/api/rooms/${chId}/join`, {}, tokD)).data.room.preview === false);
+await j('POST', `/api/rooms/${chId}/join`, {}, tokB);
+await j('POST', `/api/rooms/${chId}/join`, {}, tokC);
+await j('PATCH', `/api/rooms/${chId}/members/${idB}/role`, { role: 'moderator' }, tokA);
+await j('PATCH', `/api/rooms/${chId}/members/${idC}/role`, { role: 'admin' }, tokA);
+ok('v15: moderador NAO publica em canal -> 403',
+  (await j('POST', `/api/rooms/${chId}/messages`, { text: 'mod postando' }, tokB)).status === 403);
+const adminPost = await j('POST', `/api/rooms/${chId}/messages`,
+  { text: 'post da admin' }, tokC);
+ok('v15: admin publica em canal', adminPost.status === 201);
+ok('v15: membro comum nao publica em canal -> 403',
+  (await j('POST', `/api/rooms/${chId}/messages`, { text: 'oi' }, tokD)).status === 403);
+ok('v15: membro comum apagar alheia no canal -> 403',
+  (await j('DELETE', `/api/rooms/${chId}/messages/${adminPost.data.message.id}`, undefined, tokD)).status === 403);
+ok('v15: moderador fixa no canal',
+  (await j('POST', `/api/rooms/${chId}/pin`, { messageId: chMsg.data.message.id }, tokB)).status === 200);
+ok('v15: moderador apaga alheia no canal',
+  (await j('DELETE', `/api/rooms/${chId}/messages/${adminPost.data.message.id}`, undefined, tokB)).status === 200);
+ok('v15: admin edita canal',
+  (await j('PATCH', '/api/rooms/' + chId, { description: 'canal editado' }, tokC)).status === 200);
+const chList = await j('GET', '/api/rooms?q=Canal%20V15', undefined, tokE);
+ok('v15: lista traz pinnedMessage e inviteCode null p/ nao-dono',
+  chList.data.rooms[0]?.pinnedMessage?.id === chMsg.data.message.id &&
+  chList.data.rooms[0]?.inviteCode === null);
 
 console.log(`\n${pass} passaram, ${fail} falharam`);
 process.exit(fail ? 1 : 0);
