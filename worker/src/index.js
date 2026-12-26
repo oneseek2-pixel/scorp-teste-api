@@ -386,7 +386,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 8, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 9, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -745,7 +745,7 @@ export class ScorpState {
       if (path === '/api/trust/safety-controls' && req.method === 'PUT') {
         if (!me) return send(401, { error: 'Não autenticado.' });
         meta().safetyControls = { ...(meta().safetyControls || {}), ...body };
-        await this.save(); return send(200, { ok: true, safetyControls: meta().safetyControls });
+        await this.save({ bump: false }); return send(200, { ok: true, safetyControls: meta().safetyControls });
       }
       if (path === '/api/support/tickets' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Entre na sua conta para abrir um chamado.' });
@@ -799,7 +799,7 @@ export class ScorpState {
           details: String(body.details || '').slice(0, 2000), status: 'open',
           responseNote: '', createdAt: new Date(now).toISOString(),
           legalDeadlineAt: new Date(now + 15 * 24 * 60 * 60 * 1000).toISOString() };
-        db.lgpdRequests.unshift(request); await this.save();
+        db.lgpdRequests.unshift(request); await this.save({ bump: false });
         return send(200, { ok: true, request });
       }
       if (path === '/api/lgpd/export' && req.method === 'GET') {
@@ -838,7 +838,7 @@ export class ScorpState {
       if (keyDel && req.method === 'DELETE') {
         if (!me) return send(401, { error: 'Não autenticado.' });
         db.apiKeys = db.apiKeys.filter(k => !(k.id === decodeURIComponent(keyDel[1]) && k.userId === me.id));
-        await this.save(); return send(200, { ok: true });
+        await this.save({ bump: false }); return send(200, { ok: true });
       }
       if (path === '/api/v1/timeline' && req.method === 'GET') {
         const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') || '');
@@ -862,10 +862,17 @@ export class ScorpState {
       if (spLive && req.method === 'GET') {
         const sp = db.state.spaces.find(x => x.id === decodeURIComponent(spLive[1]));
         if (!sp) return send(404, { error: 'Space não encontrado.' });
+        const since = url.searchParams.get('since');
+        const inm = String(req.headers.get('if-none-match') || '')
+          .replace(/^W\//, '').replace(/^"|"$/g, '');
+        const liveHeaders = { 'X-State-Updated-At': db.updatedAt,
+          'ETag': '"' + db.updatedAt + '"' };
+        if ((since && since === db.updatedAt) || inm === db.updatedAt)
+          return send(304, null, liveHeaders);
         const ids = new Set([sp.hostId, ...(sp.speakerIds || []), ...(sp.listenerIds || [])]);
         return send(200, { space: sp, updatedAt: db.updatedAt,
           referencedPosts: [], participantUsers: db.state.users.filter(u => ids.has(u.id)) },
-          { 'X-State-Updated-At': db.updatedAt });
+          liveHeaders);
       }
       const spAudio = /^\/api\/spaces\/([^/]+)\/audio$/.exec(path);
       if (spAudio) {
