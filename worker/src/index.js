@@ -797,7 +797,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 18, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 19, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -944,6 +944,50 @@ export class ScorpState {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });
         this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }, me); await this.save();
         return send(200, { ok: true, posts: db.state.posts }, { 'X-State-Updated-At': db.updatedAt });
+      }
+
+      if (path === '/api/follow' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Faça login para seguir.' });
+        const target = db.accounts.find(a => a.id === body.userId ||
+          a.username === body.username);
+        if (!target || target.id === me.id)
+          return send(400, { error: 'Perfil inválido.' });
+        db.state.followEdges = db.state.followEdges || {};
+        const cur = new Set(db.state.followEdges[me.id] || []);
+        if (cur.has(target.id)) cur.delete(target.id);
+        else cur.add(target.id);
+        db.state.followEdges[me.id] = [...cur];
+        await this.save();
+        return send(200, { ok: true,
+          following: cur.has(target.id) });
+      }
+      if (path === '/api/ads' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Faça login para anunciar.' });
+        const text = String(body.text || '').trim().slice(0, 280);
+        const url = String(body.url || '').trim();
+        if (!text) return send(400, { error: 'Escreva o texto do anúncio.' });
+        if (!/^https:\/\/[^\s]+$/.test(url))
+          return send(400, { error: 'Informe o link de destino (https).' });
+        const media = [];
+        if (body.mediaUrl) {
+          const type = body.mediaType === 'video' ? 'video' : 'image';
+          media.push({ id: 'm_' + randomHex(8), type,
+            url: String(body.mediaUrl).slice(0, 2000000) });
+        }
+        const post = { id: 'p_' + randomHex(10), authorId: me.id,
+          content: text, createdAt: new Date().toISOString(),
+          countryCode: 'BR', language: 'pt', media,
+          ad: { label: 'Ads', url, cta: 'Saiba mais' },
+          likesCount: 0, dislikesCount: 0, repostsCount: 0,
+          repliesCount: 0, bookmarksCount: 0, viewsCount: 0,
+          likedByMe: false, dislikedByMe: false,
+          repostedByMe: false, bookmarkedByMe: false,
+          likedByUserIds: [], dislikedByUserIds: [],
+          repostedByUserIds: [], bookmarkedByUserIds: [],
+          viewedByUserIds: [] };
+        db.state.posts = [post, ...(db.state.posts || [])];
+        await this.save();
+        return send(201, { ok: true, post });
       }
       const postId = /^\/api\/posts\/(.+)$/.exec(path);
       if (postId && req.method === 'GET') {
