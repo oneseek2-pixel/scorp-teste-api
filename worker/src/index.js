@@ -797,7 +797,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 19, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 20, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -949,7 +949,9 @@ export class ScorpState {
       if (path === '/api/follow' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para seguir.' });
         const target = db.accounts.find(a => a.id === body.userId ||
-          a.username === body.username);
+          a.username === body.username) ||
+          (db.state.users || []).find(u => u.id === body.userId ||
+            u.username === body.username);
         if (!target || target.id === me.id)
           return send(400, { error: 'Perfil inválido.' });
         db.state.followEdges = db.state.followEdges || {};
