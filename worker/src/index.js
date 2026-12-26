@@ -162,6 +162,7 @@ export class ScorpState {
     this.db = null;
     this.chunks = {};      // uploads em partes, efêmero (instância)
     this.spaceAudio = {};  // áudio de Space ao vivo, efêmero (instância)
+    this.callSignals = {}; // sinalizacao WebRTC da Reuniao na DM, efemero
     this.recMeta = {};     // cache da meta de gravações (persistida no storage)
     this.rlBuckets = new Map();
     this.sseWriters = new Set();
@@ -809,7 +810,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 22, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 23, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1422,6 +1423,32 @@ export class ScorpState {
         const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') || 5)));
         return send(200, { ok: true, mode: url.searchParams.get('mode') || 'chronological',
           posts: db.state.posts.slice(0, limit) });
+      }
+      if (path === '/api/call/signal') {
+        // Reuniao = videochamada dentro da conversa (WebRTC).
+        // Sinalizacao efemera em memoria: presenca/oferta/resposta/ICE.
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (req.method === 'POST') {
+          const roomId = String(body.room || '').slice(0, 120);
+          if (!roomId) return send(400, { error: 'Sala da chamada ausente.' });
+          if (JSON.stringify(body.payload || {}).length > 60000)
+            return send(413, { error: 'Sinal grande demais.' });
+          const room = this.callSignals[roomId] =
+            this.callSignals[roomId] || { seq: 0, items: [] };
+          const item = { seq: ++room.seq, from: me.id,
+            fromName: me.name || me.username || '',
+            to: String(body.to || ''), type: String(body.type || ''),
+            payload: body.payload || {}, at: Date.now() };
+          room.items.push(item);
+          room.items = room.items.filter(x => Date.now() - x.at < 120000).slice(-200);
+          return send(200, { ok: true, seq: item.seq, me: me.id });
+        }
+        const roomId = String(url.searchParams.get('room') || '').slice(0, 120);
+        const after = Number(url.searchParams.get('after') || 0);
+        const room = this.callSignals[roomId] || { seq: 0, items: [] };
+        return send(200, { ok: true, me: me.id, latestSeq: room.seq,
+          items: room.items.filter(x => x.seq > after && x.from !== me.id &&
+            (!x.to || x.to === me.id)) });
       }
       const spChat = /^\/api\/spaces\/([^/]+)\/chat$/.exec(path);
       if (spChat && req.method === 'POST') {
