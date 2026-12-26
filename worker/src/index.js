@@ -275,6 +275,8 @@ export class ScorpState {
       creatorSubscriptions: mine(st.creatorSubscriptions,
         ['creatorId', 'subscriberId']),
       creatorPayouts: mine(st.creatorPayouts, ['creatorId']),
+      userPreferences: (this.db.userPrefs && this.db.userPrefs[myId]) || {},
+      settings: (this.db.userSettings && this.db.userSettings[myId]) || {},
       currentUserId: myId };
   }
 
@@ -300,32 +302,165 @@ export class ScorpState {
     return this.db.accounts.find(a => a.id === uid) || null;
   }
 
-  mergeSync(body) {
-    const db = this.db, s = db.state;
+  /* Sync com dono: conta logada nao cria/edita como outra pessoa.
+     Interacoes legitimas em post alheio (curtir/comentar) passam
+     so nos campos de interacao; autor/conteudo sao imutaveis para
+     quem nao e o autor. Oscix responde via watcher do cliente:
+     excecao estreita, so resposta marcada a post existente. */
+  mergeSync(body, me) {
+    const db = this.db, s = db.state, myId = me ? me.id : '';
+    const oscix = db.accounts.find(a => a.username.toLowerCase() === 'oscix');
+    const INTERACT = ['likes','likedBy','likeCount','reposts','repostedBy',
+      'repostCount','bookmarks','bookmarkedBy','bookmarkCount','views',
+      'viewCount','comments','commentCount','poll','quotedBy'];
     for (const c of COLLECTIONS) {
       if (!Array.isArray(body[c])) continue;
       const map = new Map((s[c] || []).map(x => [x.id, x]));
       for (const item of body[c]) {
         if (!item || !item.id) continue;
-        // Usuário só existe se tiver conta: sync não cria perfil falso/verificado.
-        if (c === 'users' && !db.accounts.some(a => a.id === item.id)) continue;
+        const prev = map.get(item.id);
         const clean = { ...item };
         delete clean.premiumRedeemedToken;
-        map.set(item.id, { ...map.get(item.id), ...clean });
+        if (c === 'users') {
+          if (item.id !== myId) continue;
+          if (!db.accounts.some(a => a.id === item.id)) continue;
+          const safe = { ...clean };
+          delete safe.verified; delete safe.premiumTier;
+          delete safe.premiumExpiresAt; delete safe.isBot;
+          map.set(item.id, { ...prev, ...safe });
+          continue;
+        }
+        if (c === 'posts') {
+          if (!prev) {
+            const isOscixReply = oscix && clean.authorId === oscix.id &&
+              (clean.oscixReplyTo || clean.agentReplyTo) &&
+              (s.posts || []).some(x => x.id === (clean.oscixReplyTo || clean.agentReplyTo));
+            if (clean.authorId !== myId && !isOscixReply) continue;
+            map.set(item.id, clean);
+          } else if (prev.authorId === myId) {
+            map.set(item.id, { ...prev, ...clean, authorId: prev.authorId });
+          } else {
+            const next = { ...prev };
+            for (const f of INTERACT) if (f in clean) next[f] = clean[f];
+            if (Array.isArray(clean.comments)) {
+              const known = new Map((prev.comments || []).map(x => [x.id, x]));
+              for (const cm of clean.comments)
+                if (cm && cm.id && (known.has(cm.id) || cm.authorId === myId))
+                  known.set(cm.id, known.get(cm.id) || cm);
+              next.comments = [...known.values()];
+            }
+            map.set(item.id, next);
+          }
+          continue;
+        }
+        if (c === 'conversations') {
+          const parts = prev ? prev.participantIds : clean.participantIds;
+          if (!Array.isArray(parts) || !parts.includes(myId)) continue;
+          const known = new Map(((prev && prev.messages) || []).map(m => [m.id, m]));
+          const msgs = [];
+          for (const m of (clean.messages || [])) {
+            if (!m || !m.id) continue;
+            if (known.has(m.id)) msgs.push({ ...known.get(m.id), read: m.read, reaction: m.reaction });
+            else if ((m.senderId || m.authorId) === myId) msgs.push(m);
+          }
+          map.set(item.id, { ...prev, ...clean, participantIds: parts,
+            messages: msgs.length ? msgs : ((prev && prev.messages) || []) });
+          continue;
+        }
+        if (c === 'notifications') {
+          if (!prev) {
+            const actor = clean.actorId || clean.senderId || clean.fromUserId;
+            if (actor && actor !== myId && clean.recipientId !== myId) continue;
+            map.set(item.id, clean);
+          } else if (prev.recipientId === myId) {
+            map.set(item.id, { ...prev, read: clean.read });
+          }
+          continue;
+        }
+        if (c === 'spaces') {
+          const host = prev ? prev.hostId : clean.hostId;
+          if (!prev && host !== myId) continue;
+          if (prev && host !== myId) {
+            const next = { ...prev };
+            for (const f of ['participants','chatMessages','captions','listeners'])
+              if (f in clean) next[f] = clean[f];
+            map.set(item.id, next);
+          } else map.set(item.id, { ...prev, ...clean, hostId: host });
+          continue;
+        }
+        if (['creatorTips','creatorSubscriptions','creatorPayouts'].includes(c)) {
+          if (!prev) {
+            const actor = c === 'creatorTips' ? clean.senderId
+              : c === 'creatorSubscriptions' ? clean.subscriberId : clean.creatorId;
+            if (actor !== myId) continue;
+            map.set(item.id, clean);
+          } else if (prev.creatorId === myId || prev.senderId === myId ||
+                     prev.subscriberId === myId) {
+            map.set(item.id, { ...prev, ...clean,
+              creatorId: prev.creatorId, senderId: prev.senderId,
+              subscriberId: prev.subscriberId });
+          }
+          continue;
+        }
+        if (['drafts','scheduledPosts','bookmarkFolders','supportTickets',
+             'lgpdRequests','reports'].includes(c)) {
+          const owner = prev ? (prev.userId || prev.ownerId)
+            : (clean.userId || clean.ownerId);
+          if (owner && owner !== myId) continue;
+          map.set(item.id, { ...prev, ...clean });
+          continue;
+        }
+        if (['lists','communities'].includes(c)) {
+          const owner = prev ? (prev.ownerId || prev.creatorId || prev.userId)
+            : (clean.ownerId || clean.creatorId || clean.userId);
+          if (!prev && owner && owner !== myId) continue;
+          if (prev && owner && owner !== myId) {
+            const next = { ...prev };
+            for (const f of ['memberIds','members','followers','subscriberIds'])
+              if (f in clean) next[f] = clean[f];
+            map.set(item.id, next);
+          } else map.set(item.id, { ...prev, ...clean });
+          continue;
+        }
+        map.set(item.id, { ...prev, ...clean });
       }
       s[c] = [...map.values()];
     }
-    if (body.followEdges && typeof body.followEdges === 'object')
-      s.followEdges = { ...s.followEdges, ...body.followEdges };
+    if (body.followEdges && typeof body.followEdges === 'object' &&
+        Array.isArray(body.followEdges[myId]))
+      s.followEdges = { ...s.followEdges, [myId]: body.followEdges[myId] };
+    const ownPost = id => (s.posts || []).some(x => x.id === id && x.authorId === myId);
+    const ownSpace = id => (s.spaces || []).some(x => x.id === id && x.hostId === myId);
+    const ownList = id => (s.lists || []).some(x =>
+      x.id === id && (x.ownerId || x.creatorId || x.userId) === myId);
+    const ownMsg = id => (s.conversations || []).some(cv =>
+      (cv.messages || []).some(m => m.id === id &&
+        (m.senderId || m.authorId) === myId));
+    const delGuard = { deletedPostIds: ownPost, deletedSpaceIds: ownSpace,
+      deletedListIds: ownList, deletedMessageIds: ownMsg };
     for (const k of ['deletedPostIds', 'deletedSpaceIds', 'deletedListIds', 'deletedMessageIds', 'closeFriendIds', 'closeFriendOfIds', 'mutedUserIds', 'blockedUserIds', 'hiddenPostIds', 'hiddenTrendIds', 'recentSearches'])
-      if (Array.isArray(body[k])) s[k] = [...new Set([...(s[k] || []), ...body[k]])];
-    if (body.settings) s.settings = { ...s.settings, ...body.settings };
-    if (body.userPreferences) s.userPreferences = { ...s.userPreferences, ...body.userPreferences };
-    if (body.liveStudio) s.liveStudio = { ...s.liveStudio, ...body.liveStudio };
-    if (body.clearedConversations) s.clearedConversations = { ...s.clearedConversations, ...body.clearedConversations };
+      if (Array.isArray(body[k])) {
+        const incoming = delGuard[k] ? body[k].filter(delGuard[k]) : body[k];
+        s[k] = [...new Set([...(s[k] || []), ...incoming])];
+      }
+    db.userPrefs = db.userPrefs || {}; db.userSettings = db.userSettings || {};
+    if (body.userPreferences && typeof body.userPreferences === 'object')
+      db.userPrefs[myId] = { ...(db.userPrefs[myId] || {}), ...body.userPreferences };
+    if (body.settings && typeof body.settings === 'object')
+      db.userSettings[myId] = { ...(db.userSettings[myId] || {}), ...body.settings };
+    if (body.liveStudio && typeof body.liveStudio === 'object')
+      s.liveStudio = { ...s.liveStudio, [myId]: body.liveStudio[myId] || body.liveStudio };
+    if (body.clearedConversations && typeof body.clearedConversations === 'object') {
+      const mineCleared = {};
+      for (const [cid, v] of Object.entries(body.clearedConversations)) {
+        const cv = (s.conversations || []).find(x => x.id === cid);
+        if (cv && (cv.participantIds || []).includes(myId))
+          mineCleared[cid + ':' + myId] = v;
+      }
+      s.clearedConversations = { ...s.clearedConversations, ...mineCleared };
+    }
     const del = new Set(s.deletedPostIds || []);
     s.posts = s.posts.filter(p => !del.has(p.id));
-    // contas registradas sempre presentes no diretório
     for (const a of db.accounts) this.syncUserIntoState(a);
   }
 
@@ -386,7 +521,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 9, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 10, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -478,7 +613,7 @@ export class ScorpState {
       }
       if (path === '/api/state' && req.method === 'PUT') {
         if (!me) return send(401, { error: 'Faça login para sincronizar.' });
-        this.mergeSync(body); await this.save();
+        this.mergeSync(body, me); await this.save();
         return send(200, { ok: true, state: this.stateFor(me) },
           { 'X-State-Updated-At': db.updatedAt, 'ETag': '"' + db.updatedAt + '"' });
       }
@@ -488,13 +623,13 @@ export class ScorpState {
       }
       if (path === '/api/sync' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para sincronizar.' });
-        this.mergeSync(body); await this.save();
+        this.mergeSync(body, me); await this.save();
         return send(200, { ok: true, state: this.stateFor(me) },
           { 'X-State-Updated-At': db.updatedAt, 'ETag': '"' + db.updatedAt + '"' });
       }
       if (path === '/api/posts' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });
-        this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }); await this.save();
+        this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }, me); await this.save();
         return send(200, { ok: true, posts: db.state.posts }, { 'X-State-Updated-At': db.updatedAt });
       }
       const postId = /^\/api\/posts\/(.+)$/.exec(path);
