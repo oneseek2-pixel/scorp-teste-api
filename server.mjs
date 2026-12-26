@@ -312,8 +312,72 @@ function rateLimited(key, max, windowMs) {
   if (rlBuckets.size > 10000) rlBuckets.clear();
   return arr.length > max;
 }
+function rateCheck(key, max, windowMs) {
+  const now = Date.now();
+  const arr = (rlBuckets.get(key) || []).filter(t => now - t < windowMs);
+  rlBuckets.set(key, arr);
+  return arr.length >= max;
+}
+function rateRecord(key, windowMs) {
+  const now = Date.now();
+  const arr = (rlBuckets.get(key) || []).filter(t => now - t < windowMs);
+  arr.push(now); rlBuckets.set(key, arr);
+}
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
   || req.socket.remoteAddress || '?';
+
+/* Grupos e canais na DM (v11), paridade com o Worker: fora do
+   db.state (nao vazam no /api/state), em db.rooms/db.roomMessages.
+   Retencao: ultimas 2.000 mensagens/sala. SSE emite "rooms" sem
+   bump do timestamp de estado. */
+const ROOM_MSG_CAP = 2000;
+const ROOM_REACTIONS = ['❤️', '👍', '🔥', '😂', '😮', '😢'];
+const sseClients = new Set();
+const saveQuiet = () => { // persiste sem bump de updatedAt
+  try { fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(db)); fs.renameSync(DATA_FILE + '.tmp', DATA_FILE); } catch {}
+  clearTimeout(saveTimer); saveTimer = setTimeout(persistNow, 1500);
+};
+function emitRooms(action, roomId) {
+  const payload = `event: rooms\ndata: ${JSON.stringify({ type: 'rooms', action, roomId, updatedAt: new Date().toISOString() })}\n\n`;
+  for (const res of [...sseClients]) { try { res.write(payload); } catch { sseClients.delete(res); } }
+}
+function ensureRooms() {
+  if (!db.rooms || !Array.isArray(db.rooms.rooms)) db.rooms = { rooms: [] };
+  if (!db.roomMessages || typeof db.roomMessages !== 'object') db.roomMessages = {};
+  return db.rooms;
+}
+const roomRole = (room, userId) => {
+  const m = (room.members || []).find(x => x.id === userId);
+  return m ? m.role : null;
+};
+function roomSummary(room, me) {
+  const role = me ? roomRole(room, me.id) : null;
+  return { id: room.id, kind: room.kind, name: room.name,
+    description: room.description || '', visibility: room.visibility,
+    handle: room.handle || null, ownerId: room.ownerId,
+    memberCount: (room.members || []).length, joined: !!role, role,
+    lastMessage: room.lastMessage || null,
+    updatedAt: room.updatedAt, createdAt: room.createdAt };
+}
+function roomMessageOut(msg, me) {
+  const a = db.accounts.find(x => x.id === msg.authorId);
+  const reactions = {};
+  for (const [emoji, ids] of Object.entries(msg.reactions || {}))
+    if (Array.isArray(ids) && ids.length)
+      reactions[emoji] = { count: ids.length, mine: !!me && ids.includes(me.id) };
+  return { id: msg.id, roomId: msg.roomId, authorId: msg.authorId,
+    authorName: a ? a.name : (msg.authorName || 'Conta removida'),
+    authorHandle: a ? a.username : (msg.authorHandle || ''),
+    authorAvatar: a ? (a.avatar || './assets/default_avatar.svg') : (msg.authorAvatar || './assets/default_avatar.svg'),
+    text: msg.text, at: msg.at, seq: msg.seq, reactions };
+}
+function findRoom(idOrHandle) {
+  const key = String(idOrHandle || '');
+  return db.rooms.rooms.find(r => r.id === key)
+    || db.rooms.rooms.find(r => r.handle && r.handle === key.replace(/^@/, '').toLowerCase())
+    || null;
+}
+const roomMsgsOf = (roomId) => db.roomMessages[roomId] || (db.roomMessages[roomId] = []);
 const ALLOWED_ORIGINS = new Set(['https://oneseek2-pixel.github.io',
   'https://scorp-social.vercel.app']);
 const corsOrigin = (req) => {
@@ -354,7 +418,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (path === '/api/health') { const configured = PERSIST !== 'arquivo-local-descartavel';
-      return send(200, { ok: true, status: 'test-environment', disposable: !configured, version: 10, persistence: PERSIST, persistenceConfigured: configured, persistent: configured && !persistError, persistError, lastPersistAt, users: db.accounts.length, posts: db.state.posts.length }); }
+      return send(200, { ok: true, status: 'test-environment', disposable: !configured, version: 11, persistence: PERSIST, persistenceConfigured: configured, persistent: configured && !persistError, persistError, lastPersistAt, users: db.accounts.length, posts: db.state.posts.length }); }
     if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
     if (path === '/api/auth/providers' || path === '/api/security/status')
       return send(200, { providers: [], oauthProviders: [] });
@@ -596,11 +660,12 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { ...base, 'Content-Length': buf.length });
       return res.end(req.method === 'HEAD' ? undefined : buf);
     }
-    if (path === '/api/events') { // SSE mínimo: heartbeat
+    if (path === '/api/events') { // SSE: heartbeat + evento rooms
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
       res.write(`data: ${JSON.stringify({ type: 'hello', test: true })}\n\n`);
+      sseClients.add(res);
       const t = setInterval(() => res.write(': ping\n\n'), 25000);
-      req.on('close', () => clearInterval(t)); return;
+      req.on('close', () => { clearInterval(t); sseClients.delete(res); }); return;
     }
     // ---- Frente 1: endpoints internos que o bundle original chama e
     // faltavam no teste (denunciar/suporte/LGPD/chaves/Space/troca de conta).
@@ -819,6 +884,235 @@ const server = http.createServer(async (req, res) => {
       const exclude = url.searchParams.get('excludeUserId') || '';
       return send(200, { latestSeq: room.seq,
         chunks: room.chunks.filter(c => c.seq > after && c.userId !== exclude) });
+    }
+    /* ---- Grupos e canais na DM (v11) ----
+       Privado de terceiro: 404 em tudo (nem existe para quem nao e
+       membro). Publico nao-membro: so summary; ler/postar exige
+       entrar (canal: postar so dono/admin). Dono nao sai: apaga. */
+    if (path === '/api/rooms' || path.startsWith('/api/rooms/')) {
+      if (!me) return send(401, { error: 'Faça login para usar grupos e canais.' });
+      ensureRooms();
+      const rooms = db.rooms.rooms;
+      const notFound = () => send(404, { error: 'Grupo ou canal não encontrado.' });
+      if (path === '/api/rooms' && req.method === 'POST') {
+        if (rateLimited('room-create:' + me.id, 20, 60 * 60 * 1000))
+          return send(429, { error: 'Muitos grupos/canais criados seguidos. Espere um pouco.' });
+        const kind = String(body.kind || '');
+        if (kind !== 'group' && kind !== 'channel')
+          return send(400, { error: 'Tipo inválido: use group ou channel.' });
+        const name = String(body.name || '').trim();
+        if (!name || name.length > 80)
+          return send(400, { error: 'Nome: de 1 a 80 caracteres.' });
+        const description = String(body.description || '').trim();
+        if (description.length > 280)
+          return send(400, { error: 'Descrição: até 280 caracteres.' });
+        const visibility = body.visibility === undefined ? 'public' : String(body.visibility);
+        if (visibility !== 'public' && visibility !== 'private')
+          return send(400, { error: 'Visibilidade inválida: use public ou private.' });
+        let handle = null;
+        if (body.handle !== undefined && body.handle !== null && String(body.handle).trim() !== '') {
+          handle = String(body.handle).trim().replace(/^@/, '').toLowerCase();
+          if (!/^[a-z0-9_]{3,32}$/.test(handle))
+            return send(400, { error: 'Handle: 3 a 32 caracteres, só letras minúsculas, números ou underline.' });
+          if (rooms.some(r => r.handle === handle))
+            return send(409, { error: 'Esse handle já está em uso por outro grupo ou canal.' });
+        }
+        const now = new Date().toISOString();
+        const room = { id: 'room_' + crypto.randomBytes(8).toString('hex'), kind, name, description,
+          visibility, handle, ownerId: me.id,
+          members: [{ id: me.id, role: 'owner', joinedAt: now }],
+          lastMessage: null, nextSeq: 1, lastAtMs: 0,
+          createdAt: now, updatedAt: now };
+        rooms.push(room);
+        saveQuiet();
+        emitRooms('created', room.id);
+        return send(201, { room: roomSummary(room, me) });
+      }
+      if (path === '/api/rooms' && req.method === 'GET') {
+        const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+        const kind = String(url.searchParams.get('kind') || '');
+        if (kind && kind !== 'group' && kind !== 'channel')
+          return send(400, { error: 'Tipo inválido: use group ou channel.' });
+        const visible = rooms.filter(r =>
+          (r.visibility === 'public' || roomRole(r, me.id)) &&
+          (!kind || r.kind === kind) &&
+          (!q || r.name.toLowerCase().includes(q) ||
+            (r.handle || '').includes(q.replace(/^@/, '')) ||
+            (r.description || '').toLowerCase().includes(q)));
+        visible.sort((a, b) => {
+          const ma = roomRole(a, me.id) ? 0 : 1;
+          const mb = roomRole(b, me.id) ? 0 : 1;
+          if (ma !== mb) return ma - mb;
+          return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+        });
+        return send(200, { rooms: visible.slice(0, 200).map(r => roomSummary(r, me)) });
+      }
+      const roomM = /^\/api\/rooms\/([^/]+)(?:\/(join|leave|messages)(?:\/([^/]+)(?:\/(react))?)?)?$/.exec(path);
+      if (!roomM) return notFound();
+      const room = findRoom(decodeURIComponent(roomM[1]));
+      if (!room) return notFound();
+      const role = roomRole(room, me.id);
+      const isMember = !!role;
+      // Privado de terceiro nao existe para quem pede.
+      if (room.visibility === 'private' && !isMember) return notFound();
+      const sub = roomM[2], mid = roomM[3] ? decodeURIComponent(roomM[3]) : null;
+      if (!sub && req.method === 'GET') {
+        if (!isMember)
+          return send(200, { room: roomSummary(room, me), members: [], messages: [] });
+        const mLimit = Math.min(50, Math.max(1,
+          Number(url.searchParams.get('membersLimit')) || 50));
+        const mOffset = Math.max(0, Number(url.searchParams.get('membersOffset')) || 0);
+        const rank = { owner: 0, admin: 1, member: 2 };
+        const sorted = [...room.members].sort((a, b) =>
+          (rank[a.role] - rank[b.role]) ||
+          String(a.joinedAt).localeCompare(String(b.joinedAt)));
+        const byId = new Map(db.accounts.map(a => [a.id, a]));
+        const members = sorted.slice(mOffset, mOffset + mLimit).map(m => {
+          const a = byId.get(m.id);
+          return { id: m.id, name: a ? a.name : 'Conta removida',
+            handle: a ? a.username : '',
+            avatarUrl: a ? (a.avatar || './assets/default_avatar.svg') : './assets/default_avatar.svg',
+            role: m.role };
+        });
+        const msgs = roomMsgsOf(room.id);
+        return send(200, { room: roomSummary(room, me), members,
+          membersOffset: mOffset, hasMoreMembers: mOffset + mLimit < sorted.length,
+          messages: msgs.slice(-50).map(m => roomMessageOut(m, me)) });
+      }
+      if (!sub && req.method === 'DELETE') {
+        if (room.ownerId !== me.id)
+          return send(403, { error: 'Só o dono apaga o grupo ou canal.' });
+        db.rooms.rooms = rooms.filter(r => r.id !== room.id);
+        delete db.roomMessages[room.id];
+        saveQuiet();
+        emitRooms('deleted', room.id);
+        return send(200, { ok: true });
+      }
+      if (sub === 'join' && req.method === 'POST') {
+        if (!isMember) {
+          if (rateLimited('room-join:' + me.id, 60, 60 * 60 * 1000))
+            return send(429, { error: 'Muitas entradas seguidas. Espere um pouco.' });
+          room.members.push({ id: me.id, role: 'member', joinedAt: new Date().toISOString() });
+          room.updatedAt = new Date().toISOString();
+          saveQuiet();
+          emitRooms('joined', room.id);
+        }
+        return send(200, { room: roomSummary(room, me) });
+      }
+      if (sub === 'leave' && req.method === 'POST') {
+        if (room.ownerId === me.id)
+          return send(400, { error: 'O dono não sai do grupo ou canal: apague para encerrar.' });
+        if (isMember) {
+          room.members = room.members.filter(m => m.id !== me.id);
+          room.updatedAt = new Date().toISOString();
+          saveQuiet();
+          emitRooms('left', room.id);
+        }
+        return send(200, { room: roomSummary(room, me) });
+      }
+      if (sub === 'messages' && !mid && req.method === 'POST') {
+        if (!isMember)
+          return send(403, { error: 'Entre no grupo ou canal para participar.' });
+        if (room.kind === 'channel' && role !== 'owner' && role !== 'admin')
+          return send(403, { error: 'Num canal, só o dono e admins publicam.' });
+        const text = String(body.text || '').trim();
+        if (!text || text.length > 2000)
+          return send(400, { error: 'Mensagem: de 1 a 2000 caracteres.' });
+        const rlKey = 'room-msg:' + me.id + ':' + room.id;
+        if (rateCheck(rlKey, 90, 60 * 1000))
+          return send(429, { error: 'Muitas mensagens seguidas. Espere um pouco.' });
+        rateRecord(rlKey, 60 * 1000);
+        const msgs = roomMsgsOf(room.id);
+        const atMs = Math.max(Date.now(), (room.lastAtMs || 0) + 1);
+        room.lastAtMs = atMs;
+        const msg = { id: 'rm_' + crypto.randomBytes(8).toString('hex'), roomId: room.id,
+          authorId: me.id, authorName: me.name, authorHandle: me.username,
+          authorAvatar: me.avatar || './assets/default_avatar.svg',
+          text, at: new Date(atMs).toISOString(), atMs,
+          seq: room.nextSeq = (room.nextSeq || 1), reactions: {} };
+        room.nextSeq++;
+        msgs.push(msg);
+        room.lastMessage = { text: text.slice(0, 200),
+          at: msg.at, authorName: me.name };
+        room.updatedAt = msg.at;
+        if (msgs.length > ROOM_MSG_CAP) db.roomMessages[room.id] = msgs.slice(-ROOM_MSG_CAP);
+        saveQuiet();
+        saveQuiet();
+        emitRooms('message', room.id);
+        return send(201, { message: roomMessageOut(msg, me) });
+      }
+      if (sub === 'messages' && !mid && req.method === 'GET') {
+        if (!isMember)
+          return send(403, { error: 'Entre no grupo ou canal para ler as mensagens.' });
+        const limit = Math.min(100, Math.max(1,
+          Number(url.searchParams.get('limit')) || 50));
+        const msgs = roomMsgsOf(room.id);
+        const before = url.searchParams.get('before');
+        const after = url.searchParams.get('after');
+        const cursorIdx = (cursor) => {
+          const i = msgs.findIndex(m => m.id === cursor);
+          if (i >= 0) return i;
+          const ts = /^\d+$/.test(cursor) ? Number(cursor) : Date.parse(cursor);
+          if (!Number.isFinite(ts)) return -2;
+          return msgs.findIndex(m => (m.atMs || Date.parse(m.at)) >= ts);
+        };
+        let slice;
+        if (before) {
+          const i = cursorIdx(before);
+          if (i === -2) return send(400, { error: 'Cursor before inválido: use o id ou o horário da mensagem.' });
+          slice = msgs.slice(0, i < 0 ? msgs.length : i).slice(-limit);
+        } else if (after) {
+          const i = cursorIdx(after);
+          if (i === -2) return send(400, { error: 'Cursor after inválido: use o id ou o horário da mensagem.' });
+          const start = msgs.some(m => m.id === after) ? i + 1 : (i < 0 ? msgs.length : i);
+          slice = msgs.slice(start, start + limit);
+        } else slice = msgs.slice(-limit);
+        return send(200, { messages: slice.map(m => roomMessageOut(m, me)) });
+      }
+      if (sub === 'messages' && mid && !roomM[4] && req.method === 'DELETE') {
+        if (!isMember)
+          return send(403, { error: 'Entre no grupo ou canal para participar.' });
+        const msgs = roomMsgsOf(room.id);
+        const msg = msgs.find(m => m.id === mid);
+        if (!msg) return send(404, { error: 'Mensagem não encontrada.' });
+        if (msg.authorId !== me.id && room.ownerId !== me.id)
+          return send(403, { error: 'Só o autor ou o dono da sala apaga a mensagem.' });
+        db.roomMessages[room.id] = msgs.filter(m => m.id !== mid);
+        const kept = db.roomMessages[room.id];
+        saveQuiet();
+        const last = kept[kept.length - 1];
+        room.lastMessage = last ? { text: last.text.slice(0, 200),
+          at: last.at, authorName: last.authorName || '' } : null;
+        room.updatedAt = new Date().toISOString();
+        saveQuiet();
+        emitRooms('message-deleted', room.id);
+        return send(200, { ok: true });
+      }
+      if (sub === 'messages' && mid && roomM[4] === 'react' && req.method === 'POST') {
+        if (!isMember)
+          return send(403, { error: 'Entre no grupo ou canal para reagir.' });
+        let emoji = String(body.emoji || '');
+        if (emoji === '❤') emoji = '❤️';
+        if (!ROOM_REACTIONS.includes(emoji))
+          return send(400, { error: 'Reação não permitida. Use ❤️ 👍 🔥 😂 😮 ou 😢.' });
+        const rlKey = 'room-react:' + me.id;
+        if (rateCheck(rlKey, 120, 60 * 1000))
+          return send(429, { error: 'Muitas reações seguidas. Espere um pouco.' });
+        rateRecord(rlKey, 60 * 1000);
+        const msgs = roomMsgsOf(room.id);
+        const msg = msgs.find(m => m.id === mid);
+        if (!msg) return send(404, { error: 'Mensagem não encontrada.' });
+        msg.reactions = msg.reactions || {};
+        const had = (msg.reactions[emoji] || []).includes(me.id);
+        for (const e of Object.keys(msg.reactions))
+          msg.reactions[e] = msg.reactions[e].filter(id => id !== me.id);
+        if (!had) (msg.reactions[emoji] = msg.reactions[emoji] || []).push(me.id);
+        if (msgs.length > ROOM_MSG_CAP) db.roomMessages[room.id] = msgs.slice(-ROOM_MSG_CAP);
+        saveQuiet();
+        emitRooms('reaction', room.id);
+        return send(200, { message: roomMessageOut(msg, me) });
+      }
+      return send(405, { error: 'Método não suportado nesta rota.' });
     }
     if (path.startsWith('/api/admin/'))
       return send(403, { error: 'Acesso restrito à equipe autorizada do Scørp.' });

@@ -28,6 +28,13 @@ const UPLOAD_SLICE_CHARS = 100_000;
 // acesso/escrita e imediata se o Space for apagado).
 const REC_MAX_CHARS = 12_000_000;
 const REC_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// Grupos/canais da DM (v11): fora do /api/state. Chave "rooms" guarda
+// as salas (membros = [{id,role,joinedAt}]); mensagens por sala na
+// chave "roommsgs:<id>", retenção das últimas 2.000 e teto de ~1,5M
+// de caracteres de JSON por sala (valor único do storage do DO).
+const ROOM_MSG_CAP = 2000;
+const ROOM_MSG_MAX_CHARS = 1_500_000;
+const ROOM_REACTIONS = ['❤️', '👍', '🔥', '😂', '😮', '😢'];
 
 const emptyState = () => ({
   currentUserId: '', users: [], followingIds: [], followEdges: {},
@@ -117,6 +124,9 @@ export class ScorpState {
     this.recMeta = {};     // cache da meta de gravações (persistida no storage)
     this.rlBuckets = new Map();
     this.sseWriters = new Set();
+    this.roomsData = null;      // {rooms:[...]} da chave "rooms" (lazy)
+    this.roomsLoading = null;
+    this.roomMsgs = new Map();  // cache roomId -> mensagens (chave própria)
     this.persistError = null;
     this.lastPersistAt = null;
     // Carrega do storage antes de atender qualquer requisição.
@@ -239,6 +249,91 @@ export class ScorpState {
     await this.ctx.storage.put(`recmeta:${spaceId}`, meta);
     this.recMeta[spaceId] = meta;
     return { stored: true, truncated: false };
+  }
+
+  /* ---- Grupos e canais (DM, estilo Telegram) ----
+     Fora do state: nao vazam no /api/state filtrado nem pesam o
+     polling. SSE emite evento "rooms" proprio, sem bump do
+     timestamp de estado (cliente atualiza a DM sem baixar o state). */
+  async ensureRooms() {
+    if (this.roomsData) return this.roomsData;
+    if (!this.roomsLoading) this.roomsLoading = (async () => {
+      const stored = await this.ctx.storage.get('rooms');
+      this.roomsData = (stored && Array.isArray(stored.rooms)) ? stored : { rooms: [] };
+    })();
+    await this.roomsLoading;
+    return this.roomsData;
+  }
+  async saveRooms() {
+    try {
+      await this.ctx.storage.put('rooms', this.roomsData);
+      this.lastPersistAt = new Date().toISOString();
+      this.persistError = null;
+    } catch (e) {
+      this.persistError = String(e?.message || e);
+      console.error('persistência de salas falhou:', this.persistError);
+    }
+  }
+  async loadRoomMsgs(roomId) {
+    if (this.roomMsgs.has(roomId)) return this.roomMsgs.get(roomId);
+    const stored = await this.ctx.storage.get('roommsgs:' + roomId);
+    const msgs = Array.isArray(stored) ? stored : [];
+    this.roomMsgs.set(roomId, msgs);
+    return msgs;
+  }
+  async saveRoomMsgs(roomId) {
+    let msgs = this.roomMsgs.get(roomId) || [];
+    if (msgs.length > ROOM_MSG_CAP) msgs = msgs.slice(-ROOM_MSG_CAP);
+    while (msgs.length > 1 && JSON.stringify(msgs).length > ROOM_MSG_MAX_CHARS)
+      msgs = msgs.slice(Math.ceil(msgs.length / 10));
+    this.roomMsgs.set(roomId, msgs);
+    try {
+      await this.ctx.storage.put('roommsgs:' + roomId, msgs);
+      this.lastPersistAt = new Date().toISOString();
+      this.persistError = null;
+    } catch (e) {
+      this.persistError = String(e?.message || e);
+      console.error('persistência de mensagens da sala falhou:', this.persistError);
+    }
+    return msgs;
+  }
+  emitRooms(action, roomId) {
+    const payload = textEncoder.encode(
+      `event: rooms\ndata: ${JSON.stringify({ type: 'rooms', action, roomId, updatedAt: new Date().toISOString() })}\n\n`);
+    for (const writer of [...this.sseWriters])
+      writer.write(payload).catch(() => this.sseWriters.delete(writer));
+  }
+  roomRole(room, userId) {
+    const m = (room.members || []).find(x => x.id === userId);
+    return m ? m.role : null;
+  }
+  roomSummary(room, me) {
+    const role = me ? this.roomRole(room, me.id) : null;
+    return { id: room.id, kind: room.kind, name: room.name,
+      description: room.description || '', visibility: room.visibility,
+      handle: room.handle || null, ownerId: room.ownerId,
+      memberCount: (room.members || []).length,
+      joined: !!role, role,
+      lastMessage: room.lastMessage || null,
+      updatedAt: room.updatedAt, createdAt: room.createdAt };
+  }
+  roomMessageOut(msg, me) {
+    const a = this.db.accounts.find(x => x.id === msg.authorId);
+    const reactions = {};
+    for (const [emoji, ids] of Object.entries(msg.reactions || {}))
+      if (Array.isArray(ids) && ids.length)
+        reactions[emoji] = { count: ids.length, mine: !!me && ids.includes(me.id) };
+    return { id: msg.id, roomId: msg.roomId, authorId: msg.authorId,
+      authorName: a ? a.name : (msg.authorName || 'Conta removida'),
+      authorHandle: a ? a.username : (msg.authorHandle || ''),
+      authorAvatar: a ? (a.avatar || './assets/default_avatar.svg') : (msg.authorAvatar || './assets/default_avatar.svg'),
+      text: msg.text, at: msg.at, seq: msg.seq, reactions };
+  }
+  findRoom(idOrHandle) {
+    const key = String(idOrHandle || '');
+    return this.roomsData.rooms.find(r => r.id === key)
+      || this.roomsData.rooms.find(r => r.handle && r.handle === key.replace(/^@/, '').toLowerCase())
+      || null;
   }
 
   syncUserIntoState(a) {
@@ -521,7 +616,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 10, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 11, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1083,6 +1178,233 @@ export class ScorpState {
           totalDurationMs: meta.chunks.reduce((a, c) => a + (c.durationMs || 0), 0),
           truncated: !!meta.truncated,
           limits: { maxChars: REC_MAX_CHARS, retentionDays: 30 } });
+      }
+      /* ---- Grupos e canais na DM (v11) ----
+         Privado de terceiro: 404 em tudo (nem existe para quem nao e
+         membro). Publico nao-membro: so summary; ler/postar exige
+         entrar (canal: postar so dono/admin). Dono nao sai: apaga. */
+      if (path === '/api/rooms' || path.startsWith('/api/rooms/')) {
+        if (!me) return send(401, { error: 'Faça login para usar grupos e canais.' });
+        await this.ensureRooms();
+        const rooms = this.roomsData.rooms;
+        const notFound = () => send(404, { error: 'Grupo ou canal não encontrado.' });
+        if (path === '/api/rooms' && req.method === 'POST') {
+          if (this.rateLimited('room-create:' + me.id, 20, 60 * 60 * 1000))
+            return send(429, { error: 'Muitos grupos/canais criados seguidos. Espere um pouco.' });
+          const kind = String(body.kind || '');
+          if (kind !== 'group' && kind !== 'channel')
+            return send(400, { error: 'Tipo inválido: use group ou channel.' });
+          const name = String(body.name || '').trim();
+          if (!name || name.length > 80)
+            return send(400, { error: 'Nome: de 1 a 80 caracteres.' });
+          const description = String(body.description || '').trim();
+          if (description.length > 280)
+            return send(400, { error: 'Descrição: até 280 caracteres.' });
+          const visibility = body.visibility === undefined ? 'public' : String(body.visibility);
+          if (visibility !== 'public' && visibility !== 'private')
+            return send(400, { error: 'Visibilidade inválida: use public ou private.' });
+          let handle = null;
+          if (body.handle !== undefined && body.handle !== null && String(body.handle).trim() !== '') {
+            handle = String(body.handle).trim().replace(/^@/, '').toLowerCase();
+            if (!/^[a-z0-9_]{3,32}$/.test(handle))
+              return send(400, { error: 'Handle: 3 a 32 caracteres, só letras minúsculas, números ou underline.' });
+            if (rooms.some(r => r.handle === handle))
+              return send(409, { error: 'Esse handle já está em uso por outro grupo ou canal.' });
+          }
+          const now = new Date().toISOString();
+          const room = { id: 'room_' + randomHex(8), kind, name, description,
+            visibility, handle, ownerId: me.id,
+            members: [{ id: me.id, role: 'owner', joinedAt: now }],
+            lastMessage: null, nextSeq: 1, lastAtMs: 0,
+            createdAt: now, updatedAt: now };
+          rooms.push(room);
+          await this.saveRooms();
+          this.emitRooms('created', room.id);
+          return send(201, { room: this.roomSummary(room, me) });
+        }
+        if (path === '/api/rooms' && req.method === 'GET') {
+          const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+          const kind = String(url.searchParams.get('kind') || '');
+          if (kind && kind !== 'group' && kind !== 'channel')
+            return send(400, { error: 'Tipo inválido: use group ou channel.' });
+          const visible = rooms.filter(r =>
+            (r.visibility === 'public' || this.roomRole(r, me.id)) &&
+            (!kind || r.kind === kind) &&
+            (!q || r.name.toLowerCase().includes(q) ||
+              (r.handle || '').includes(q.replace(/^@/, '')) ||
+              (r.description || '').toLowerCase().includes(q)));
+          visible.sort((a, b) => {
+            const ma = this.roomRole(a, me.id) ? 0 : 1;
+            const mb = this.roomRole(b, me.id) ? 0 : 1;
+            if (ma !== mb) return ma - mb;
+            return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+          });
+          return send(200, { rooms: visible.slice(0, 200).map(r => this.roomSummary(r, me)) });
+        }
+        const roomM = /^\/api\/rooms\/([^/]+)(?:\/(join|leave|messages)(?:\/([^/]+)(?:\/(react))?)?)?$/.exec(path);
+        if (!roomM) return notFound();
+        const room = this.findRoom(decodeURIComponent(roomM[1]));
+        if (!room) return notFound();
+        const role = this.roomRole(room, me.id);
+        const isMember = !!role;
+        // Privado de terceiro nao existe para quem pede.
+        if (room.visibility === 'private' && !isMember) return notFound();
+        const sub = roomM[2], mid = roomM[3] ? decodeURIComponent(roomM[3]) : null;
+        if (!sub && req.method === 'GET') {
+          if (!isMember)
+            return send(200, { room: this.roomSummary(room, me), members: [], messages: [] });
+          const mLimit = Math.min(50, Math.max(1,
+            Number(url.searchParams.get('membersLimit')) || 50));
+          const mOffset = Math.max(0, Number(url.searchParams.get('membersOffset')) || 0);
+          const rank = { owner: 0, admin: 1, member: 2 };
+          const sorted = [...room.members].sort((a, b) =>
+            (rank[a.role] - rank[b.role]) ||
+            String(a.joinedAt).localeCompare(String(b.joinedAt)));
+          const byId = new Map(db.accounts.map(a => [a.id, a]));
+          const members = sorted.slice(mOffset, mOffset + mLimit).map(m => {
+            const a = byId.get(m.id);
+            return { id: m.id, name: a ? a.name : 'Conta removida',
+              handle: a ? a.username : '',
+              avatarUrl: a ? (a.avatar || './assets/default_avatar.svg') : './assets/default_avatar.svg',
+              role: m.role };
+          });
+          const msgs = await this.loadRoomMsgs(room.id);
+          return send(200, { room: this.roomSummary(room, me), members,
+            membersOffset: mOffset, hasMoreMembers: mOffset + mLimit < sorted.length,
+            messages: msgs.slice(-50).map(m => this.roomMessageOut(m, me)) });
+        }
+        if (!sub && req.method === 'DELETE') {
+          if (room.ownerId !== me.id)
+            return send(403, { error: 'Só o dono apaga o grupo ou canal.' });
+          this.roomsData.rooms = rooms.filter(r => r.id !== room.id);
+          this.roomMsgs.delete(room.id);
+          await this.ctx.storage.delete('roommsgs:' + room.id);
+          await this.saveRooms();
+          this.emitRooms('deleted', room.id);
+          return send(200, { ok: true });
+        }
+        if (sub === 'join' && req.method === 'POST') {
+          if (!isMember) {
+            if (this.rateLimited('room-join:' + me.id, 60, 60 * 60 * 1000))
+              return send(429, { error: 'Muitas entradas seguidas. Espere um pouco.' });
+            room.members.push({ id: me.id, role: 'member', joinedAt: new Date().toISOString() });
+            room.updatedAt = new Date().toISOString();
+            await this.saveRooms();
+            this.emitRooms('joined', room.id);
+          }
+          return send(200, { room: this.roomSummary(room, me) });
+        }
+        if (sub === 'leave' && req.method === 'POST') {
+          if (room.ownerId === me.id)
+            return send(400, { error: 'O dono não sai do grupo ou canal: apague para encerrar.' });
+          if (isMember) {
+            room.members = room.members.filter(m => m.id !== me.id);
+            room.updatedAt = new Date().toISOString();
+            await this.saveRooms();
+            this.emitRooms('left', room.id);
+          }
+          return send(200, { room: this.roomSummary(room, me) });
+        }
+        if (sub === 'messages' && !mid && req.method === 'POST') {
+          if (!isMember)
+            return send(403, { error: 'Entre no grupo ou canal para participar.' });
+          if (room.kind === 'channel' && role !== 'owner' && role !== 'admin')
+            return send(403, { error: 'Num canal, só o dono e admins publicam.' });
+          const text = String(body.text || '').trim();
+          if (!text || text.length > 2000)
+            return send(400, { error: 'Mensagem: de 1 a 2000 caracteres.' });
+          const rlKey = 'room-msg:' + me.id + ':' + room.id;
+          if (this.rateCheck(rlKey, 90, 60 * 1000))
+            return send(429, { error: 'Muitas mensagens seguidas. Espere um pouco.' });
+          this.rateRecord(rlKey, 60 * 1000);
+          const msgs = await this.loadRoomMsgs(room.id);
+          const atMs = Math.max(Date.now(), (room.lastAtMs || 0) + 1);
+          room.lastAtMs = atMs;
+          const msg = { id: 'rm_' + randomHex(8), roomId: room.id,
+            authorId: me.id, authorName: me.name, authorHandle: me.username,
+            authorAvatar: me.avatar || './assets/default_avatar.svg',
+            text, at: new Date(atMs).toISOString(), atMs,
+            seq: room.nextSeq = (room.nextSeq || 1), reactions: {} };
+          room.nextSeq++;
+          msgs.push(msg);
+          room.lastMessage = { text: text.slice(0, 200),
+            at: msg.at, authorName: me.name };
+          room.updatedAt = msg.at;
+          await this.saveRoomMsgs(room.id);
+          await this.saveRooms();
+          this.emitRooms('message', room.id);
+          return send(201, { message: this.roomMessageOut(msg, me) });
+        }
+        if (sub === 'messages' && !mid && req.method === 'GET') {
+          if (!isMember)
+            return send(403, { error: 'Entre no grupo ou canal para ler as mensagens.' });
+          const limit = Math.min(100, Math.max(1,
+            Number(url.searchParams.get('limit')) || 50));
+          const msgs = await this.loadRoomMsgs(room.id);
+          const before = url.searchParams.get('before');
+          const after = url.searchParams.get('after');
+          const cursorIdx = (cursor) => {
+            const i = msgs.findIndex(m => m.id === cursor);
+            if (i >= 0) return i;
+            const ts = /^\d+$/.test(cursor) ? Number(cursor) : Date.parse(cursor);
+            if (!Number.isFinite(ts)) return -2;
+            return msgs.findIndex(m => (m.atMs || Date.parse(m.at)) >= ts);
+          };
+          let slice;
+          if (before) {
+            const i = cursorIdx(before);
+            if (i === -2) return send(400, { error: 'Cursor before inválido: use o id ou o horário da mensagem.' });
+            slice = msgs.slice(0, i < 0 ? msgs.length : i).slice(-limit);
+          } else if (after) {
+            const i = cursorIdx(after);
+            if (i === -2) return send(400, { error: 'Cursor after inválido: use o id ou o horário da mensagem.' });
+            const start = msgs.some(m => m.id === after) ? i + 1 : (i < 0 ? msgs.length : i);
+            slice = msgs.slice(start, start + limit);
+          } else slice = msgs.slice(-limit);
+          return send(200, { messages: slice.map(m => this.roomMessageOut(m, me)) });
+        }
+        if (sub === 'messages' && mid && !roomM[4] && req.method === 'DELETE') {
+          if (!isMember)
+            return send(403, { error: 'Entre no grupo ou canal para participar.' });
+          const msgs = await this.loadRoomMsgs(room.id);
+          const msg = msgs.find(m => m.id === mid);
+          if (!msg) return send(404, { error: 'Mensagem não encontrada.' });
+          if (msg.authorId !== me.id && room.ownerId !== me.id)
+            return send(403, { error: 'Só o autor ou o dono da sala apaga a mensagem.' });
+          this.roomMsgs.set(room.id, msgs.filter(m => m.id !== mid));
+          const kept = await this.saveRoomMsgs(room.id);
+          const last = kept[kept.length - 1];
+          room.lastMessage = last ? { text: last.text.slice(0, 200),
+            at: last.at, authorName: last.authorName || '' } : null;
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('message-deleted', room.id);
+          return send(200, { ok: true });
+        }
+        if (sub === 'messages' && mid && roomM[4] === 'react' && req.method === 'POST') {
+          if (!isMember)
+            return send(403, { error: 'Entre no grupo ou canal para reagir.' });
+          let emoji = String(body.emoji || '');
+          if (emoji === '❤') emoji = '❤️';
+          if (!ROOM_REACTIONS.includes(emoji))
+            return send(400, { error: 'Reação não permitida. Use ❤️ 👍 🔥 😂 😮 ou 😢.' });
+          const rlKey = 'room-react:' + me.id;
+          if (this.rateCheck(rlKey, 120, 60 * 1000))
+            return send(429, { error: 'Muitas reações seguidas. Espere um pouco.' });
+          this.rateRecord(rlKey, 60 * 1000);
+          const msgs = await this.loadRoomMsgs(room.id);
+          const msg = msgs.find(m => m.id === mid);
+          if (!msg) return send(404, { error: 'Mensagem não encontrada.' });
+          msg.reactions = msg.reactions || {};
+          const had = (msg.reactions[emoji] || []).includes(me.id);
+          for (const e of Object.keys(msg.reactions))
+            msg.reactions[e] = msg.reactions[e].filter(id => id !== me.id);
+          if (!had) (msg.reactions[emoji] = msg.reactions[emoji] || []).push(me.id);
+          await this.saveRoomMsgs(room.id);
+          this.emitRooms('reaction', room.id);
+          return send(200, { message: this.roomMessageOut(msg, me) });
+        }
+        return send(405, { error: 'Método não suportado nesta rota.' });
       }
       if (path.startsWith('/api/admin/'))
         return send(403, { error: 'Acesso restrito à equipe autorizada do Scørp.' });

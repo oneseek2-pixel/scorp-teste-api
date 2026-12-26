@@ -1,0 +1,272 @@
+// Harness local do Worker: grupos e canais na DM (v11), sem rede.
+// Instancia o Durable Object com storage fake em memória e exercita
+// o contrato /api/rooms com duas contas + membros sintéticos.
+// Rodar: node tests/rooms.mjs   (exit != 0 se algo falhar)
+import { ScorpState } from '../worker/src/index.js';
+
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => {
+  if (cond) { pass++; console.log('  ok  ' + name); }
+  else { fail++; console.log('FALHA ' + name + (extra ? ' — ' + extra : '')); }
+};
+
+const store = new Map();
+const ctx = {
+  _init: null,
+  blockConcurrencyWhile(fn) { this._init = fn(); },
+  storage: {
+    async get(key) {
+      if (Array.isArray(key)) return new Map(key.filter(k => store.has(k)).map(k => [k, store.get(k)]));
+      return store.get(key);
+    },
+    async put(key, value) {
+      if (key && typeof key === 'object') for (const [k, v] of Object.entries(key)) store.set(k, v);
+      else store.set(key, value);
+    },
+    async delete(key) { for (const k of [].concat(key)) store.delete(k); },
+  },
+};
+const api = new ScorpState(ctx, {});
+await ctx._init;
+
+const j = async (method, p, body, token) => {
+  const r = await api.fetch(new Request('http://local' + p, { method,
+    headers: { 'Content-Type': 'application/json',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body) }));
+  let data = null; try { data = await r.json(); } catch {}
+  return { status: r.status, data };
+};
+
+const h = await j('GET', '/api/health');
+ok('health version=11', h.data.version === 11, JSON.stringify(h.data));
+
+const regA = await j('POST', '/api/auth/register',
+  { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1' });
+const regB = await j('POST', '/api/auth/register',
+  { name: 'Beto Sala', username: 'beto_sala', email: 'beto@sala.dev', password: 'segredo2' });
+ok('cadastros A/B', regA.status === 200 && regB.status === 200);
+const tokA = regA.data.token, tokB = regB.data.token;
+const idA = regA.data.user.id, idB = regB.data.user.id;
+
+ok('rooms sem login -> 401', (await j('GET', '/api/rooms')).status === 401);
+ok('kind inválido -> 400', (await j('POST', '/api/rooms',
+  { kind: 'forum', name: 'X' }, tokA)).status === 400);
+ok('nome vazio -> 400', (await j('POST', '/api/rooms',
+  { kind: 'group', name: '  ' }, tokA)).status === 400);
+ok('handle inválido -> 400', (await j('POST', '/api/rooms',
+  { kind: 'group', name: 'X', handle: 'A B!' }, tokA)).status === 400);
+
+// ---- grupo público ----
+const g = await j('POST', '/api/rooms',
+  { kind: 'group', name: 'Turma da Sala', description: 'grupo de prova',
+    visibility: 'public', handle: 'Turma_Sala' }, tokA);
+ok('A cria grupo público -> 201 summary', g.status === 201 &&
+  g.data.room.kind === 'group' && g.data.room.handle === 'turma_sala' &&
+  g.data.room.role === 'owner' && g.data.room.joined === true &&
+  g.data.room.memberCount === 1 && g.data.room.lastMessage === null,
+  JSON.stringify(g.data));
+const gid = g.data.room.id;
+ok('handle duplicado -> 409', (await j('POST', '/api/rooms',
+  { kind: 'channel', name: 'Outro', handle: 'turma_sala' }, tokB)).status === 409);
+
+const busca = await j('GET', '/api/rooms?q=turma', undefined, tokB);
+ok('B busca e acha o grupo público', busca.status === 200 &&
+  busca.data.rooms.some(r => r.id === gid && r.joined === false && r.role === null));
+const buscaKind = await j('GET', '/api/rooms?kind=channel', undefined, tokB);
+ok('filtro kind=channel não traz grupo', !buscaKind.data.rooms.some(r => r.id === gid));
+
+const preview = await j('GET', '/api/rooms/' + gid, undefined, tokB);
+ok('não-membro em público: só summary', preview.status === 200 &&
+  preview.data.members.length === 0 && preview.data.messages.length === 0);
+ok('não-membro postar -> 403', (await j('POST', `/api/rooms/${gid}/messages`,
+  { text: 'oi' }, tokB)).status === 403);
+ok('não-membro ler mensagens -> 403',
+  (await j('GET', `/api/rooms/${gid}/messages`, undefined, tokB)).status === 403);
+
+const join = await j('POST', `/api/rooms/${gid}/join`, {}, tokB);
+ok('B entra -> memberCount 2, role member', join.status === 200 &&
+  join.data.room.memberCount === 2 && join.data.room.role === 'member');
+const join2 = await j('POST', `/api/rooms/${gid}/join`, {}, tokB);
+ok('join idempotente', join2.status === 200 && join2.data.room.memberCount === 2);
+
+const mA = await j('POST', `/api/rooms/${gid}/messages`,
+  { text: 'oi do grupo, sou a Ana', authorId: idB }, tokA);
+ok('A posta; autor é do token, não do body', mA.status === 201 &&
+  mA.data.message.authorId === idA && mA.data.message.authorHandle === 'ana_sala');
+const mB = await j('POST', `/api/rooms/${gid}/messages`, { text: 'oi Ana!' }, tokB);
+ok('B posta no grupo', mB.status === 201 && mB.data.message.authorId === idB);
+ok('mensagem vazia -> 400', (await j('POST', `/api/rooms/${gid}/messages`,
+  { text: '   ' }, tokA)).status === 400);
+ok('mensagem >2000 -> 400', (await j('POST', `/api/rooms/${gid}/messages`,
+  { text: 'x'.repeat(2001) }, tokA)).status === 400);
+
+const detalhe = await j('GET', '/api/rooms/' + gid, undefined, tokB);
+ok('detalhe membro: members preview + últimas mensagens', detalhe.status === 200 &&
+  detalhe.data.members.length === 2 &&
+  detalhe.data.members[0].role === 'owner' &&
+  detalhe.data.messages.length === 2 &&
+  detalhe.data.room.lastMessage.text === 'oi Ana!');
+
+// reação toggle
+const react = await j('POST', `/api/rooms/${gid}/messages/${mA.data.message.id}/react`,
+  { emoji: '🔥' }, tokB);
+ok('B reage 🔥 -> count 1 mine true',
+  react.data.message.reactions['🔥']?.count === 1 &&
+  react.data.message.reactions['🔥']?.mine === true, JSON.stringify(react.data));
+const reactOff = await j('POST', `/api/rooms/${gid}/messages/${mA.data.message.id}/react`,
+  { emoji: '🔥' }, tokB);
+ok('reagir de novo tira (toggle)', !reactOff.data.message.reactions['🔥']);
+ok('emoji fora da lista -> 400', (await j('POST',
+  `/api/rooms/${gid}/messages/${mA.data.message.id}/react`, { emoji: '💩' }, tokB)).status === 400);
+
+// apagar mensagem: alheia 403, dono apaga
+ok('B apagar mensagem da Ana (não é dono) -> 403',
+  (await j('DELETE', `/api/rooms/${gid}/messages/${mA.data.message.id}`, undefined, tokB)).status === 403);
+const delOwn = await j('DELETE', `/api/rooms/${gid}/messages/${mB.data.message.id}`, undefined, tokB);
+ok('B apaga a própria', delOwn.status === 200);
+const mB2 = await j('POST', `/api/rooms/${gid}/messages`, { text: 'de novo' }, tokB);
+ok('dono apaga mensagem alheia',
+  (await j('DELETE', `/api/rooms/${gid}/messages/${mB2.data.message.id}`, undefined, tokA)).status === 200);
+
+// B sai e não lê mais
+const leave = await j('POST', `/api/rooms/${gid}/leave`, {}, tokB);
+ok('B sai -> joined false, memberCount 1', leave.status === 200 &&
+  leave.data.room.joined === false && leave.data.room.memberCount === 1);
+ok('depois de sair, ler -> 403',
+  (await j('GET', `/api/rooms/${gid}/messages`, undefined, tokB)).status === 403);
+ok('dono sair -> 400', (await j('POST', `/api/rooms/${gid}/leave`, {}, tokA)).status === 400);
+
+// ---- canal ----
+const c = await j('POST', '/api/rooms',
+  { kind: 'channel', name: 'Avisos da Sala', visibility: 'public', handle: 'avisos_sala' }, tokA);
+ok('A cria canal -> 201', c.status === 201 && c.data.room.kind === 'channel');
+const cid = c.data.room.id;
+ok('B entra no canal', (await j('POST', `/api/rooms/${cid}/join`, {}, tokB)).status === 200);
+const pub = await j('POST', `/api/rooms/${cid}/messages`, { text: 'aviso importante' }, tokA);
+ok('dono publica no canal', pub.status === 201);
+ok('membro postar no canal -> 403', (await j('POST', `/api/rooms/${cid}/messages`,
+  { text: 'eu também' }, tokB)).status === 403);
+const canalMsgs = await j('GET', `/api/rooms/${cid}/messages`, undefined, tokB);
+ok('membro lê o canal', canalMsgs.status === 200 &&
+  canalMsgs.data.messages.some(m => m.text === 'aviso importante'));
+const reactCanal = await j('POST', `/api/rooms/${cid}/messages/${pub.data.message.id}/react`,
+  { emoji: '❤' }, tokB);
+ok('membro reage no canal (❤ normaliza p/ ❤️)',
+  reactCanal.data.message.reactions['❤️']?.count === 1);
+
+// ---- privado ----
+const p = await j('POST', '/api/rooms',
+  { kind: 'group', name: 'Segredo da Ana', visibility: 'private' }, tokA);
+ok('A cria grupo privado', p.status === 201);
+const pid = p.data.room.id;
+const listaB = await j('GET', '/api/rooms?q=Segredo', undefined, tokB);
+ok('privado não aparece na busca do B', !listaB.data.rooms.some(r => r.id === pid));
+ok('privado GET p/ B -> 404', (await j('GET', '/api/rooms/' + pid, undefined, tokB)).status === 404);
+ok('privado join p/ B -> 404', (await j('POST', `/api/rooms/${pid}/join`, {}, tokB)).status === 404);
+ok('privado mensagens p/ B -> 404',
+  (await j('GET', `/api/rooms/${pid}/messages`, undefined, tokB)).status === 404);
+const listaA = await j('GET', '/api/rooms', undefined, tokA);
+ok('lista da A: minhas primeiro, inclui privado',
+  listaA.data.rooms[0].joined === true && listaA.data.rooms.some(r => r.id === pid));
+
+// ---- salas não vazam no /api/state ----
+const state = await j('GET', '/api/state', undefined, tokB);
+const stateJson = JSON.stringify(state.data);
+ok('state não contém sala nem mensagem de sala',
+  !stateJson.includes(gid) && !stateJson.includes('aviso importante') &&
+  !stateJson.includes('Segredo da Ana'));
+ok('storage: chave rooms própria, fora da chave db',
+  store.has('rooms') && !JSON.stringify(store.get('db')).includes('aviso importante'));
+
+// ---- paginação before/after ----
+const pg = await j('POST', '/api/rooms', { kind: 'group', name: 'Paginação' }, tokA);
+const pgid = pg.data.room.id;
+const ids = [];
+for (let i = 1; i <= 55; i++) {
+  const m = await j('POST', `/api/rooms/${pgid}/messages`, { text: 'msg ' + i }, tokA);
+  if (m.status !== 201) { ok('postar 55 p/ paginação', false, 'i=' + i + ' status=' + m.status); break; }
+  ids.push(m.data.message.id);
+}
+ok('55 mensagens postadas', ids.length === 55);
+const ultimas = await j('GET', `/api/rooms/${pgid}/messages`, undefined, tokA);
+ok('GET mensagens padrão: últimas 50 cronológicas',
+  ultimas.data.messages.length === 50 &&
+  ultimas.data.messages[0].text === 'msg 6' &&
+  ultimas.data.messages[49].text === 'msg 55');
+const antes = await j('GET',
+  `/api/rooms/${pgid}/messages?before=${ids[5]}&limit=50`, undefined, tokA);
+ok('before=<id> traz as anteriores',
+  antes.data.messages.length === 5 && antes.data.messages[4].text === 'msg 5',
+  JSON.stringify(antes.data.messages?.map(m => m.text)));
+const antesTs = await j('GET',
+  `/api/rooms/${pgid}/messages?before=${encodeURIComponent(ultimas.data.messages[0].at)}&limit=100`,
+  undefined, tokA);
+ok('before=<ts> também pagina', antesTs.data.messages.length === 5 &&
+  antesTs.data.messages[4].text === 'msg 5');
+const depois = await j('GET',
+  `/api/rooms/${pgid}/messages?after=${ids[52]}`, undefined, tokA);
+ok('after=<id> traz só as novas', depois.data.messages.length === 2 &&
+  depois.data.messages[0].text === 'msg 54');
+ok('limit teto 100', (await j('GET', `/api/rooms/${pgid}/messages?limit=500`,
+  undefined, tokA)).data.messages.length === 55);
+ok('before inválido -> 400', (await j('GET',
+  `/api/rooms/${pgid}/messages?before=lixo!!`, undefined, tokA)).status === 400);
+
+// ---- muitos membros sintéticos (só local) ----
+const big = await j('POST', '/api/rooms', { kind: 'channel', name: 'Canal Grande' }, tokA);
+const bigId = big.data.room.id;
+const roomObj = api.roomsData.rooms.find(r => r.id === bigId);
+for (let i = 0; i < 5000; i++)
+  roomObj.members.push({ id: 'u_sintetico_' + i, role: 'member', joinedAt: new Date().toISOString() });
+await api.saveRooms();
+const bigGet = await j('GET', '/api/rooms/' + bigId, undefined, tokA);
+ok('memberCount 5001 sem listar todos (preview 50)',
+  bigGet.data.room.memberCount === 5001 && bigGet.data.members.length === 50 &&
+  bigGet.data.hasMoreMembers === true);
+const bigPage = await j('GET', `/api/rooms/${bigId}?membersOffset=5000&membersLimit=50`,
+  undefined, tokA);
+ok('preview paginado alcança o fim', bigPage.data.members.length === 1 &&
+  bigPage.data.hasMoreMembers === false);
+const bigList = await j('GET', '/api/rooms?q=Canal Grande', undefined, tokB);
+ok('summary na lista traz memberCount cheio',
+  bigList.data.rooms[0]?.memberCount === 5001);
+
+// ---- SSE evento rooms ----
+const ac = new AbortController();
+const sse = await api.fetch(new Request('http://local/api/events', { signal: ac.signal }));
+const reader = sse.body.getReader();
+const decoder = new TextDecoder();
+let sseBuf = '';
+const readUntil = async (needle) => {
+  const deadline = Date.now() + 3000;
+  while (!sseBuf.includes(needle) && Date.now() < deadline) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    sseBuf += decoder.decode(value, { stream: true });
+  }
+  return sseBuf.includes(needle);
+};
+await readUntil('hello');
+await j('POST', `/api/rooms/${gid}/messages`, { text: 'ping sse' }, tokA);
+ok('SSE emite event: rooms ao postar', await readUntil('event: rooms'));
+ok('SSE rooms traz roomId e action', sseBuf.includes(gid) && sseBuf.includes('"action":"message"'));
+ac.abort();
+
+// ---- apagar sala ----
+ok('B apagar sala da Ana -> 403',
+  (await j('DELETE', '/api/rooms/' + cid, undefined, tokB)).status === 403);
+ok('dono apaga canal', (await j('DELETE', '/api/rooms/' + cid, undefined, tokA)).status === 200);
+ok('canal apagado -> 404', (await j('GET', '/api/rooms/' + cid, undefined, tokA)).status === 404);
+ok('handle liberado após apagar', (await j('POST', '/api/rooms',
+  { kind: 'channel', name: 'Avisos 2', handle: 'avisos_sala' }, tokB)).status === 201);
+ok('mensagens da sala apagada somem do storage', !store.has('roommsgs:' + cid));
+
+// ---- não quebrou o resto ----
+const sync = await j('POST', '/api/sync',
+  { posts: [{ id: 'post_rooms_1', authorId: idA, text: 'feed segue vivo' }] }, tokA);
+ok('sync/feed segue funcionando', sync.status === 200 &&
+  sync.data.state.posts.some(p => p.id === 'post_rooms_1'));
+
+console.log(`\n${pass} passaram, ${fail} falharam`);
+process.exit(fail ? 1 : 0);
