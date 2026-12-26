@@ -86,10 +86,12 @@ function base64ToBytes(b64) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
 }
-const pubUser = (a) => ({
-  id: a.id, name: a.name, username: a.username, email: a.email, phone: '',
+const pubUser = (a, viewerId) => ({
+  id: a.id, name: a.name, username: a.username,
+  email: viewerId === a.id ? a.email : '', phone: '',
   bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
-  location: a.location || '', website: a.website || '', birthDate: a.birthDate || '', joinedDate: 'dezembro de 2026',
+  location: a.location || '', website: a.website || '',
+  birthDate: viewerId === a.id ? (a.birthDate || '') : '', joinedDate: 'dezembro de 2026',
   verified: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : 'none', followersCount: 0, followingCount: 0,
   premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
@@ -114,6 +116,7 @@ export class ScorpState {
     this.spaceAudio = {};  // áudio de Space ao vivo, efêmero (instância)
     this.recMeta = {};     // cache da meta de gravações (persistida no storage)
     this.rlBuckets = new Map();
+    this.sseWriters = new Set();
     this.persistError = null;
     this.lastPersistAt = null;
     // Carrega do storage antes de atender qualquer requisição.
@@ -140,8 +143,16 @@ export class ScorpState {
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
   }
 
-  async save() {
-    this.db.updatedAt = new Date().toISOString();
+  async save({ bump = true } = {}) {
+    if (bump) {
+      const prev = Date.parse(this.db.updatedAt || '') || 0;
+      this.db.updatedAt = new Date(Math.max(Date.now(), prev + 1)).toISOString();
+      const payload = textEncoder.encode(
+        `event: state\ndata: ${JSON.stringify({ updatedAt: this.db.updatedAt })}\n\n`);
+      for (const writer of [...this.sseWriters]) {
+        writer.write(payload).catch(() => this.sseWriters.delete(writer));
+      }
+    }
     try {
       // db.uploads guarda só metadados; os dados ficam nas chaves próprias.
       await this.ctx.storage.put('db', this.db);
@@ -233,8 +244,38 @@ export class ScorpState {
   syncUserIntoState(a) {
     const u = pubUser(a);
     const i = this.db.state.users.findIndex(x => x.id === a.id);
-    if (i >= 0) this.db.state.users[i] = { ...this.db.state.users[i], ...u };
-    else this.db.state.users.push(u);
+    if (i < 0) { this.db.state.users.push(u); return true; }
+    const before = JSON.stringify(this.db.state.users[i]);
+    const next = { ...this.db.state.users[i], ...u };
+    delete next.premiumRedeemedToken;
+    this.db.state.users[i] = next;
+    return JSON.stringify(next) !== before;
+  }
+
+  /* Estado filtrado por quem pede: DM/notificacao/payout alheios e
+     email/aniversario de terceiros nao saem do servidor. Colecoes
+     sempre presentes (bundle troca ausente por seed). */
+  stateFor(me) {
+    const st = this.db.state;
+    const myId = me ? me.id : '';
+    const mine = (arr, fields) => (arr || []).filter(x =>
+      x && fields.some(f => x[f] === myId));
+    return { ...st,
+      users: (st.users || []).map(u => {
+        if (!u || u.id === myId) return u;
+        const copy = { ...u, email: '', birthDate: '' };
+        delete copy.premiumRedeemedToken;
+        return copy;
+      }),
+      conversations: (st.conversations || []).filter(c =>
+        c && Array.isArray(c.participantIds) &&
+        c.participantIds.includes(myId)),
+      notifications: mine(st.notifications, ['recipientId']),
+      creatorTips: mine(st.creatorTips, ['creatorId', 'senderId']),
+      creatorSubscriptions: mine(st.creatorSubscriptions,
+        ['creatorId', 'subscriberId']),
+      creatorPayouts: mine(st.creatorPayouts, ['creatorId']),
+      currentUserId: myId };
   }
 
   async newSession(userId) {
@@ -268,7 +309,9 @@ export class ScorpState {
         if (!item || !item.id) continue;
         // Usuário só existe se tiver conta: sync não cria perfil falso/verificado.
         if (c === 'users' && !db.accounts.some(a => a.id === item.id)) continue;
-        map.set(item.id, { ...map.get(item.id), ...item });
+        const clean = { ...item };
+        delete clean.premiumRedeemedToken;
+        map.set(item.id, { ...map.get(item.id), ...clean });
       }
       s[c] = [...map.values()];
     }
@@ -286,12 +329,30 @@ export class ScorpState {
     for (const a of db.accounts) this.syncUserIntoState(a);
   }
 
-  rateLimited(key, max, windowMs) {
+  rlPrune(now) {
+    if (this.rlBuckets.size <= 10000) return;
+    for (const [k, arr] of this.rlBuckets) {
+      const kept = arr.filter(t => now - t < 60 * 60 * 1000);
+      if (kept.length) this.rlBuckets.set(k, kept);
+      else this.rlBuckets.delete(k);
+    }
+  }
+  rateCheck(key, max, windowMs) {
+    const now = Date.now();
+    const arr = (this.rlBuckets.get(key) || []).filter(t => now - t < windowMs);
+    this.rlBuckets.set(key, arr);
+    return arr.length >= max;
+  }
+  rateRecord(key, windowMs) {
     const now = Date.now();
     const arr = (this.rlBuckets.get(key) || []).filter(t => now - t < windowMs);
     arr.push(now); this.rlBuckets.set(key, arr);
-    if (this.rlBuckets.size > 10000) this.rlBuckets.clear();
-    return arr.length > max;
+    this.rlPrune(now);
+  }
+  rateLimited(key, max, windowMs) {
+    const limited = this.rateCheck(key, max, windowMs);
+    this.rateRecord(key, windowMs);
+    return limited;
   }
 
   async fetch(req) {
@@ -304,7 +365,7 @@ export class ScorpState {
         'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
         'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Filename,If-None-Match',
         'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-        'Access-Control-Expose-Headers': 'X-State-Updated-At', 'Cache-Control': 'no-store', ...extra },
+        'Access-Control-Expose-Headers': 'X-State-Updated-At,ETag', 'Cache-Control': 'no-store', ...extra },
     });
     if (req.method === 'OPTIONS') return send(204, null);
     const raw = new Uint8Array(await req.arrayBuffer());
@@ -316,13 +377,16 @@ export class ScorpState {
       catch { return send(400, { error: 'JSON inválido no corpo da requisição.' }); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
     }
-    const authReply = async (a) => { this.syncUserIntoState(a); const token = await this.newSession(a.id); await this.save();
-      return send(200, { authenticated: true, user: pubUser(a), token, sessionToken: token }); };
+    const authReply = async (a, isNew = false) => {
+      const changed = this.syncUserIntoState(a);
+      const token = await this.newSession(a.id);
+      await this.save({ bump: isNew || changed });
+      return send(200, { authenticated: true, user: pubUser(a, a.id), token, sessionToken: token }); };
 
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 7, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 8, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -351,7 +415,7 @@ export class ScorpState {
           bio: String(body.bio || '').slice(0, 500),
           avatar: typeof body.avatar === 'string' && body.avatar.length <= 3_000_000 ? body.avatar : './assets/default_avatar.svg',
           publicKeyJwk: body.publicKeyJwk || null, ...(await hashPw(String(body.password))) };
-        db.accounts.push(a); return authReply(a);
+        db.accounts.push(a); return authReply(a, true);
       }
       if ((path === '/api/auth/login' || path === '/api/auth/social') && req.method === 'POST') {
         const idf = String(body.identifier || body.email || body.username || '').replace(/^@/, '').trim().toLowerCase();
@@ -365,20 +429,20 @@ export class ScorpState {
       }
       if (path === '/api/auth/me') {
         if (!me) return send(200, { authenticated: false, user: null });
-        return send(200, { authenticated: true, user: pubUser(me) });
+        return send(200, { authenticated: true, user: pubUser(me, me.id) });
       }
       if (path === '/api/auth/logout' || path === '/api/auth/logout-all') {
         const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') || '');
         if (m) delete db.sessions[await sha256Hex(m[1].trim())];
         if (path.endsWith('logout-all') && me)
           for (const k of Object.keys(db.sessions)) { const v = db.sessions[k]; if ((typeof v === 'string' ? v : v?.userId) === me.id) delete db.sessions[k]; }
-        await this.save(); return send(200, { ok: true });
+        await this.save({ bump: false }); return send(200, { ok: true });
       }
       if (path === '/api/auth/profile' && req.method === 'PATCH') {
         if (!me) return send(401, { error: 'Não autenticado.' });
         const CAPS = { name: 80, bio: 500, avatar: 3_000_000, banner: 3_000_000, location: 120, website: 300, birthDate: 30 };
         for (const k of Object.keys(CAPS)) if (typeof body[k] === 'string' && body[k].length <= CAPS[k]) me[k] = body[k];
-        this.syncUserIntoState(me); await this.save(); return send(200, { ok: true, user: pubUser(me) });
+        this.syncUserIntoState(me); await this.save(); return send(200, { ok: true, user: pubUser(me, me.id) });
       }
       if (path === '/api/auth/username' && req.method === 'PATCH') {
         if (!me) return send(401, { error: 'Não autenticado.' });
@@ -392,7 +456,7 @@ export class ScorpState {
         if (!me || !(await checkPw(String(body.currentPassword || ''), me))) return send(401, { error: 'Senha atual errada.' });
         if (String(body.newPassword || '').length < 6 || String(body.newPassword).length > 200)
           return send(400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
-        Object.assign(me, await hashPw(String(body.newPassword))); await this.save(); return send(200, { ok: true });
+        Object.assign(me, await hashPw(String(body.newPassword))); await this.save({ bump: false }); return send(200, { ok: true });
       }
       if (path === '/api/users/directory')
         return send(200, { users: db.accounts.map(pubUser) });
@@ -403,14 +467,20 @@ export class ScorpState {
       }
       if (path === '/api/state' && req.method === 'GET') {
         const since = url.searchParams.get('since');
-        if (since && since === db.updatedAt) return send(304, null, { 'X-State-Updated-At': db.updatedAt });
+        const inm = String(req.headers.get('if-none-match') || '')
+          .replace(/^W\//, '').replace(/^"|"$/g, '');
+        const stateHeaders = { 'X-State-Updated-At': db.updatedAt,
+          'ETag': '"' + db.updatedAt + '"' };
+        if ((since && since === db.updatedAt) || inm === db.updatedAt)
+          return send(304, null, stateHeaders);
         for (const a of db.accounts) this.syncUserIntoState(a);
-        return send(200, { ...db.state, currentUserId: me ? me.id : '' }, { 'X-State-Updated-At': db.updatedAt });
+        return send(200, this.stateFor(me), stateHeaders);
       }
       if (path === '/api/state' && req.method === 'PUT') {
         if (!me) return send(401, { error: 'Faça login para sincronizar.' });
         this.mergeSync(body); await this.save();
-        return send(200, { ok: true, state: db.state }, { 'X-State-Updated-At': db.updatedAt });
+        return send(200, { ok: true, state: this.stateFor(me) },
+          { 'X-State-Updated-At': db.updatedAt, 'ETag': '"' + db.updatedAt + '"' });
       }
       if (path === '/api/state' && req.method === 'DELETE') {
         // Antes qualquer conta logada apagava o estado de TODO mundo.
@@ -419,8 +489,8 @@ export class ScorpState {
       if (path === '/api/sync' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para sincronizar.' });
         this.mergeSync(body); await this.save();
-        return send(200, { ok: true, state: { ...db.state, currentUserId: me ? me.id : '' } },
-          { 'X-State-Updated-At': db.updatedAt });
+        return send(200, { ok: true, state: this.stateFor(me) },
+          { 'X-State-Updated-At': db.updatedAt, 'ETag': '"' + db.updatedAt + '"' });
       }
       if (path === '/api/posts' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });
@@ -469,33 +539,52 @@ export class ScorpState {
       }
       if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
       if (path === '/api/premium/redeem' && req.method === 'POST') {
-        if (this.rateLimited('premium:' + clientIp(req), 10, 10 * 60 * 1000))
-          return send(429, { error: 'Muitas tentativas de código. Espere alguns minutos.' });
         if (!me) return send(401, { error: 'Faça login para resgatar o código.', codeStatus: 'invalid' });
-        const CODES = ['SCORP-VIP-2026', 'SCORP-GOLD-91X', 'SCORP-ELITE-77K', 'SCORP-PRIME-42M', 'SCORP-STAR-88Z', 'SCORP-FOUNDER-01'];
         const code = String(body.code || '').trim().toUpperCase().replace(/\s+/g, '');
-        /* Codigos de acesso numericos (maratona 2026-12-25): validados
-           aqui por hash, uso unico por conta. Antes a lista de hashes
-           vivia no cliente e o uso unico era so no aparelho. Os codigos
-           ja distribuidos continuam valendo. */
-        const CODE_HASHES = ['78b46c73ffd76143b90044e285b6e4d7ba3d6a40178823b7368c31b15172ed19', '0ef07b8589a2353b84d493129368a10ccb99ad1ee37ef48bcd538e6cabb040dd', '83ee812f363a2da5be75cbf7e49bdc5395b1e6bee8f751f9a8670af317578cd8', 'd4717d6867bf4054d82eee1295b1e303b8ffc9333548efa025d30d8c3e651959', 'ca1d71c8a9f1b2f37ceb9c6a9351956209ada04a168c7c00bca80c3fe9c910a5'];
-        let codeKey = code;
-        if (!CODES.includes(code)) {
-          const h = await sha256Hex(code);
-          if (!CODE_HASHES.includes(h)) return send(400, { error: 'Código inválido. Verifique e tente novamente.', codeStatus: 'invalid' });
-          codeKey = 'hash:' + h;
-        }
+        if (!code) return send(400, { error: 'Informe o código.', codeStatus: 'invalid' });
+        const acctKey = 'premium:acct:' + me.id;
+        const ipKey = 'premium:ip:' + clientIp(req);
+        if (this.rateCheck(acctKey, 5, 10 * 60 * 1000) ||
+            this.rateCheck(ipKey, 20, 10 * 60 * 1000))
+          return send(429, { error: 'Muitas tentativas de código. Espere alguns minutos.' });
+        const fail = (status, obj) => {
+          this.rateRecord(acctKey, 10 * 60 * 1000);
+          this.rateRecord(ipKey, 10 * 60 * 1000);
+          return send(status, obj);
+        };
+        /* Todos os codigos validados por hash no servidor; nenhum
+           codigo em texto puro no repo/cliente. Distribuidos seguem
+           valendo. */
+        const CODE_HASHES = ['2f5186e6288dc201c1364a776d13e1e3145ccb0e1694ebcf12c9d6d42ae59ec5', '91d36affd2d4f0a5f37bae1960511027279a7c576308e4c521706aa68a708397', 'aed11cd169ec06e3fa67cb60927c813519508c348cd5140b87b673bd8b7c3be4', 'c9f46fef4c546f4b1107843c4cc46aea05931aff11d1681fcf001a76b73c7606', 'aef3286449fec31fdbe55eac2e25b4feedfbd11a77604f037f979a8fc251733c', '92295e1fdf78675fc72a792f926fbb7703b7fd6e920aa212a1be87dc88dbbceb', '78b46c73ffd76143b90044e285b6e4d7ba3d6a40178823b7368c31b15172ed19', '0ef07b8589a2353b84d493129368a10ccb99ad1ee37ef48bcd538e6cabb040dd', '83ee812f363a2da5be75cbf7e49bdc5395b1e6bee8f751f9a8670af317578cd8', 'd4717d6867bf4054d82eee1295b1e303b8ffc9333548efa025d30d8c3e651959', 'ca1d71c8a9f1b2f37ceb9c6a9351956209ada04a168c7c00bca80c3fe9c910a5'];
+        const h = await sha256Hex(code);
+        if (!CODE_HASHES.includes(h))
+          return fail(400, { error: 'Código inválido. Verifique e tente novamente.', codeStatus: 'invalid' });
         db.premiumUsedCodes = db.premiumUsedCodes || {};
+        /* Migra chaves legadas em claro para hash: */
+        for (const k of Object.keys(db.premiumUsedCodes)) {
+          if (k.startsWith('hash:')) continue;
+          const legacy = 'hash:' + await sha256Hex(
+            k.trim().toUpperCase().replace(/\s+/g, ''));
+          if (!db.premiumUsedCodes[legacy])
+            db.premiumUsedCodes[legacy] = db.premiumUsedCodes[k];
+          delete db.premiumUsedCodes[k];
+        }
+        const codeKey = 'hash:' + h;
         const usedBy = db.premiumUsedCodes[codeKey];
-        if (usedBy && usedBy !== me.id) return send(409, { error: 'Este código já foi utilizado e não está mais disponível.', codeStatus: 'already_used' });
+        if (usedBy && usedBy !== me.id)
+          return fail(409, { error: 'Este código já foi utilizado e não está mais disponível.', codeStatus: 'already_used' });
         if (!usedBy) {
           const now = Date.now();
-          me.premiumTier = 'premium'; me.premiumActivatedAt = new Date(now).toISOString();
-          me.premiumExpiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(); me.premiumDurationDays = 30;
+          const current = Date.parse(me.premiumExpiresAt || '') || 0;
+          const base = Math.max(now, current);
+          me.premiumTier = 'premium';
+          me.premiumActivatedAt = new Date(now).toISOString();
+          me.premiumExpiresAt = new Date(base + 30 * 24 * 60 * 60 * 1000).toISOString();
+          me.premiumDurationDays = 30;
           db.premiumUsedCodes[codeKey] = me.id;
         }
         this.syncUserIntoState(me); await this.save();
-        return send(200, { ok: true, codeStatus: usedBy ? 'already_redeemed' : 'redeemed', durationDays: 30, expiresAt: me.premiumExpiresAt, user: pubUser(me) });
+        return send(200, { ok: true, codeStatus: usedBy ? 'already_redeemed' : 'redeemed', durationDays: 30, expiresAt: me.premiumExpiresAt, user: pubUser(me, me.id) });
       }
       if (path === '/api/upload' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Não autenticado.' });
@@ -504,7 +593,7 @@ export class ScorpState {
         if (raw.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
         const id = randomHex(10);
         await this.storeUpload(id, req.headers.get('content-type') || 'application/octet-stream', raw);
-        await this.save(); return send(200, { url: `/api/uploads/${id}` });
+        await this.save({ bump: false }); return send(200, { url: `/api/uploads/${id}` });
       }
       if (path === '/api/upload/chunk/init' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Não autenticado.' });
@@ -536,7 +625,7 @@ export class ScorpState {
         if (buf.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
         const id = randomHex(10);
         await this.storeUpload(id, upc.mime || 'application/octet-stream', buf);
-        await this.save();
+        await this.save({ bump: false });
         const kind = upc.mime.startsWith('video/') ? 'video' : upc.mime.startsWith('image/') ? 'image' : 'file';
         return send(200, { url: `/api/uploads/${id}`, kind, mimeType: upc.mime, size: buf.length });
       }
@@ -563,14 +652,20 @@ export class ScorpState {
         return new Response(req.method === 'HEAD' ? null : buf,
           { status: 200, headers: { ...base, 'Content-Length': String(buf.length) } });
       }
-      if (path === '/api/events') { // SSE mínimo: heartbeat
+      if (path === '/api/events') { // SSE: so timestamp de estado
+        if (this.sseWriters.size >= 200)
+          return send(503, { error: 'Muitas conexões ao vivo agora.' });
         const { readable, writable } = new TransformStream();
         const writer = writable.getWriter();
-        const write = (s) => writer.write(textEncoder.encode(s)).catch(() => {});
+        this.sseWriters.add(writer);
+        const write = (s) => writer.write(textEncoder.encode(s)).catch(() => {
+          this.sseWriters.delete(writer);
+        });
         write(`data: ${JSON.stringify({ type: 'hello', test: true })}\n\n`);
         const t = setInterval(() => write(': ping\n\n'), 25000);
         req.signal.addEventListener('abort', () => {
           clearInterval(t);
+          this.sseWriters.delete(writer);
           writer.close().catch(() => {});
         }, { once: true });
         return new Response(readable, { status: 200, headers: {
@@ -631,7 +726,7 @@ export class ScorpState {
           status: 'open', createdAt: new Date().toISOString(),
           autoTriageNotes: ['Triagem anti-abuso registrada no ambiente de teste.',
             'Revisão contextual pendente — nenhuma conta é derrubada automaticamente.'] };
-        db.reports.unshift(report); await this.save();
+        db.reports.unshift(report); await this.save({ bump: false });
         return send(200, { ok: true, report });
       }
       if (path === '/api/trust/appeals' && req.method === 'POST') {
@@ -644,7 +739,7 @@ export class ScorpState {
           targetRecordId: String(body.targetRecordId || ''),
           justification: String(body.justification).slice(0, 2000),
           independentReview: true, status: 'open', createdAt: new Date().toISOString() };
-        db.appeals.unshift(appeal); await this.save();
+        db.appeals.unshift(appeal); await this.save({ bump: false });
         return send(200, { ok: true, appeal });
       }
       if (path === '/api/trust/safety-controls' && req.method === 'PUT') {
@@ -666,7 +761,7 @@ export class ScorpState {
             senderName: me.name, isOfficialStaff: false,
             text: String(body.message).slice(0, 4000), createdAt: now }],
           createdAt: now, updatedAt: now };
-        db.tickets.unshift(ticket); await this.save();
+        db.tickets.unshift(ticket); await this.save({ bump: false });
         return send(200, { ok: true, ticket });
       }
       const tktMsg = /^\/api\/support\/tickets\/([^/]+)\/messages$/.exec(path);
@@ -678,7 +773,7 @@ export class ScorpState {
         t.messages.push({ id: 'msg_' + randomHex(6),
           senderName: me.name, isOfficialStaff: false,
           text: String(body.text).slice(0, 4000), createdAt: new Date().toISOString() });
-        t.updatedAt = new Date().toISOString(); await this.save();
+        t.updatedAt = new Date().toISOString(); await this.save({ bump: false });
         return send(200, { ok: true, ticket: t });
       }
       if (path === '/api/lgpd/summary') {
@@ -690,7 +785,7 @@ export class ScorpState {
       }
       if (path === '/api/lgpd/consents' && req.method === 'PUT') {
         if (!me) return send(401, { error: 'Não autenticado.' });
-        meta().consents = { ...(meta().consents || {}), ...body }; await this.save();
+        meta().consents = { ...(meta().consents || {}), ...body }; await this.save({ bump: false });
         return send(200, { ok: true, consents: meta().consents });
       }
       if (path === '/api/lgpd/requests' && req.method === 'POST') {
@@ -710,7 +805,7 @@ export class ScorpState {
       if (path === '/api/lgpd/export' && req.method === 'GET') {
         if (!me) return send(401, { error: 'Não autenticado.' });
         const data = { exportedAt: new Date().toISOString(), test: true,
-          account: pubUser(me),
+          account: pubUser(me, me.id),
           posts: db.state.posts.filter(p => p.authorId === me.id || p.userId === me.id),
           reports: db.reports.filter(r => r.reporterId === me.id),
           tickets: db.tickets.filter(t => t.userId === me.id),
@@ -735,7 +830,7 @@ export class ScorpState {
           scopes: Array.isArray(body.scopes) ? body.scopes : ['read'],
           prefix: token.slice(0, 12), createdAt: new Date().toISOString(),
           hash: await sha256Hex(token) };
-        db.apiKeys.push(key); await this.save();
+        db.apiKeys.push(key); await this.save({ bump: false });
         const { hash, ...pub } = key;
         return send(200, { ok: true, token, key: pub });
       }
