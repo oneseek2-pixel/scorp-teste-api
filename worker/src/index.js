@@ -355,6 +355,13 @@ export class ScorpState {
       authorName: a ? a.name : (msg.authorName || 'Conta removida'),
       authorHandle: a ? a.username : (msg.authorHandle || ''),
       authorAvatar: a ? (a.avatar || './assets/default_avatar.svg') : (msg.authorAvatar || './assets/default_avatar.svg'),
+      authorVerified: (() => { const h = String(a ? a.username : (msg.authorHandle || '')).toLowerCase();
+        if (h === 'scorp' || h === 'oscix') return 'gold';
+        return (a && a.premiumTier === 'premium' && a.premiumExpiresAt &&
+          Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : null; })(),
+      replyTo: msg.replyTo || null,
+      imageUrl: msg.imageUrl || null,
+      imageW: msg.imageW || null, imageH: msg.imageH || null,
       text: msg.text, at: msg.at, seq: msg.seq, reactions };
   }
   findRoom(idOrHandle) {
@@ -644,7 +651,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 12, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 13, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -888,6 +895,13 @@ export class ScorpState {
         return send(200, { url: `/api/uploads/${id}`, kind, mimeType: upc.mime, size: buf.length });
       }
       const up = /^\/api\/uploads\/(.+)$/.exec(path);
+      if (up && db.uploads[up[1]] && db.uploads[up[1]].roomId) {
+        // Imagem de grupo/canal: so membro le (privado nao vaza).
+        await this.ensureRooms();
+        const room = this.findRoom(db.uploads[up[1]].roomId);
+        if (!me || !room || !this.roomRole(room, me.id))
+          return send(404, { error: 'Arquivo não encontrado.' });
+      }
       if (up && db.uploads[up[1]]) {
         // Range de verdade: player do app pede pedaços do vídeo; sem 206
         // ele baixa o arquivo inteiro antes de tocar.
@@ -1400,7 +1414,27 @@ export class ScorpState {
           if (room.kind === 'channel' && role !== 'owner' && role !== 'admin')
             return send(403, { error: 'Num canal, só o dono e admins publicam.' });
           const text = String(body.text || '').trim();
-          if (!text || text.length > 2000)
+          // Imagem no chat (dono 25/12 22:38): upload proprio ja
+          // existente, imagem, teto 1,5 MB (cliente comprime p/
+          // ~900 KB). A imagem fica marcada com a sala e so membro
+          // le pelo GET /api/uploads.
+          let imageUrl = null, imageW = null, imageH = null;
+          if (body.imageUrl) {
+            const im = /^\/api\/uploads\/([a-f0-9]{20})$/
+              .exec(String(body.imageUrl));
+            const meta = im && db.uploads ? db.uploads[im[1]] : null;
+            if (!meta || !String(meta.type || '').startsWith('image/'))
+              return send(400, { error: 'Imagem inválida. Envie de novo.' });
+            if (Number(meta.size || 0) > 1500000)
+              return send(413, { error: 'Imagem maior que 1,5 MB. Envie uma menor.' });
+            if (meta.roomId && meta.roomId !== room.id)
+              return send(403, { error: 'Essa imagem pertence a outra conversa.' });
+            imageUrl = String(body.imageUrl);
+            imageW = Math.min(4000, Math.max(1, Number(body.imageW) || 0)) || null;
+            imageH = Math.min(4000, Math.max(1, Number(body.imageH) || 0)) || null;
+            meta.roomId = room.id; meta.ownerId = me.id;
+          }
+          if ((!text && !imageUrl) || text.length > 2000)
             return send(400, { error: 'Mensagem: de 1 a 2000 caracteres.' });
           const rlKey = 'room-msg:' + me.id + ':' + room.id;
           if (this.rateCheck(rlKey, 90, 60 * 1000))
@@ -1413,10 +1447,24 @@ export class ScorpState {
             authorId: me.id, authorName: me.name, authorHandle: me.username,
             authorAvatar: me.avatar || './assets/default_avatar.svg',
             text, at: new Date(atMs).toISOString(), atMs,
-            seq: room.nextSeq = (room.nextSeq || 1), reactions: {} };
+            seq: room.nextSeq = (room.nextSeq || 1), reactions: {},
+            imageUrl, imageW, imageH,
+          replyTo: (() => { const rid = String(body.replyToId || '');
+            if (!rid) return null;
+            const orig = msgs.find(m => m.id === rid);
+            if (!orig) return undefined;
+            const oa = db.accounts.find(x => x.id === orig.authorId);
+            return { id: orig.id, authorId: orig.authorId,
+              authorName: oa ? oa.name : (orig.authorName || 'Conta removida'),
+              authorHandle: oa ? oa.username : (orig.authorHandle || ''),
+              imageUrl: orig.imageUrl || null,
+              text: String(orig.text || '').slice(0, 200) }; })() };
+          if (msg.replyTo === undefined)
+            return send(400, { error: 'A mensagem respondida não existe mais nesta conversa.' });
           room.nextSeq++;
           msgs.push(msg);
-          room.lastMessage = { text: text.slice(0, 200),
+          room.lastMessage = { text: (imageUrl
+              ? (text ? 'Foto · ' + text : 'Foto') : text).slice(0, 200),
             at: msg.at, authorName: me.name };
           room.updatedAt = msg.at;
           await this.saveRoomMsgs(room.id);
@@ -1461,6 +1509,19 @@ export class ScorpState {
           if (msg.authorId !== me.id && room.ownerId !== me.id)
             return send(403, { error: 'Só o autor ou o dono da sala apaga a mensagem.' });
           this.roomMsgs.set(room.id, msgs.filter(m => m.id !== mid));
+          if (msg.imageUrl) {
+            const im = /^\/api\/uploads\/([a-f0-9]{20})$/
+              .exec(String(msg.imageUrl));
+            const meta = im && db.uploads ? db.uploads[im[1]] : null;
+            if (meta) {
+              const keys = Array.from({ length: meta.parts || 0 },
+                (_, i) => `upload:${im[1]}:${i}`);
+              for (let i = 0; i < keys.length; i += 128)
+                await this.ctx.storage.delete(keys.slice(i, i + 128));
+              delete db.uploads[im[1]];
+              await this.save({ bump: false });
+            }
+          }
           const kept = await this.saveRoomMsgs(room.id);
           const last = kept[kept.length - 1];
           room.lastMessage = last ? { text: last.text.slice(0, 200),

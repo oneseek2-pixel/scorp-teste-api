@@ -39,7 +39,7 @@ const j = async (method, p, body, token) => {
 };
 
 const h = await j('GET', '/api/health');
-ok('health version=12', h.data.version === 12, JSON.stringify(h.data));
+ok('health version=13', h.data.version === 13, JSON.stringify(h.data));
 
 const regA = await j('POST', '/api/auth/register',
   { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1' });
@@ -276,20 +276,20 @@ const upRaw = async (bytes, type, token) => {
   let data = null; try { data = await r.json(); } catch {}
   return { status: r.status, data };
 };
-const up1 = await upRaw(png1x1, 'image/png', tokA);
-ok('upload foto ok', up1.status === 200 && /^\/api\/uploads\/[a-f0-9]{20}$/.test(up1.data.url || ''));
+const upImg1 = await upRaw(png1x1, 'image/png', tokA);
+ok('upload foto ok', upImg1.status === 200 && /^\/api\/uploads\/[a-f0-9]{20}$/.test(upImg1.data.url || ''));
 const fotoSala = await j('POST', '/api/rooms',
-  { kind: 'group', name: 'Foto Sala', visibility: 'private', photoUrl: up1.data.url }, tokA);
-ok('criar privado com foto', fotoSala.status === 201 && fotoSala.data.room.photoUrl === up1.data.url);
+  { kind: 'group', name: 'Foto Sala', visibility: 'private', photoUrl: upImg1.data.url }, tokA);
+ok('criar privado com foto', fotoSala.status === 201 && fotoSala.data.room.photoUrl === upImg1.data.url);
 ok('summary traz dono', fotoSala.data.room.owner?.handle === 'ana_sala');
 const fsId = fotoSala.data.room.id;
 const listB = await j('GET', '/api/rooms?q=Foto%20Sala', undefined, tokB);
 ok('privado c/ foto nao vaza p/ nao-membro', !listB.data.rooms.some(r => r.id === fsId));
 ok('foto invalida -> 400', (await j('POST', '/api/rooms',
   { kind: 'group', name: 'X', photoUrl: 'https://evil.example/x.png' }, tokA)).status === 400);
-const upTxt = await upRaw(Buffer.from('oi'), 'text/plain', tokA);
+const upTxt1 = await upRaw(Buffer.from('oi'), 'text/plain', tokA);
 ok('foto nao-imagem -> 400', (await j('PATCH', '/api/rooms/' + fsId,
-  { photoUrl: upTxt.data.url }, tokA)).status === 400);
+  { photoUrl: upTxt1.data.url }, tokA)).status === 400);
 ok('membro comum nao edita -> 403', (await j('PATCH', '/api/rooms/' + gid,
   { name: 'Hackeado' }, tokB)).status === 403);
 const edit = await j('PATCH', '/api/rooms/' + fsId,
@@ -331,6 +331,76 @@ ok('busca mostra dourado so no canal', listaScorp.data.rooms
   .filter(r => r.verified === 'gold').length === 1);
 await j('DELETE', '/api/rooms/' + canalScorp.data.room.id, undefined, tokOf);
 await j('DELETE', '/api/rooms/' + grupoScorp.data.room.id, undefined, tokOf);
+
+// ---- responder com citacao (dono 25/12 22:36) ----
+await j('POST', '/api/rooms/' + gid + '/join', {}, tokB);
+const mOrig = await j('POST', '/api/rooms/' + gid + '/messages',
+  { text: 'mensagem original da Ana' }, tokA);
+const mReply = await j('POST', '/api/rooms/' + gid + '/messages',
+  { text: 'respondendo aqui', replyToId: mOrig.data.message.id }, tokB);
+ok('resposta guarda citacao com autor e trecho',
+  mReply.status === 201 && mReply.data.message.replyTo &&
+  mReply.data.message.replyTo.id === mOrig.data.message.id &&
+  mReply.data.message.replyTo.authorName === 'Ana Sala' &&
+  mReply.data.message.replyTo.text === 'mensagem original da Ana');
+ok('responder id inexistente -> 400',
+  (await j('POST', '/api/rooms/' + gid + '/messages',
+    { text: 'x', replyToId: 'rm_naoexiste' }, tokB)).status === 400);
+const listaMsgs = await j('GET', '/api/rooms/' + gid + '/messages',
+  undefined, tokA);
+const replyNaLista = (listaMsgs.data.messages || [])
+  .find(m => m.id === mReply.data.message.id);
+ok('citacao persiste na listagem + authorVerified presente',
+  !!replyNaLista && !!replyNaLista.replyTo &&
+  'authorVerified' in replyNaLista);
+
+// ---- imagem no chat (dono 25/12 22:38) ----
+const chatUp = async (token, type='image/jpeg', bytes=2048) => {
+  const r = await api.fetch(new Request('http://local/api/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': type, Authorization: 'Bearer ' + token },
+    body: new Uint8Array(bytes).fill(7) }));
+  let data = null; try { data = await r.json(); } catch {}
+  return { status: r.status, data };
+};
+const getUp = async (url, token) => {
+  const r = await api.fetch(new Request('http://local' + url, {
+    headers: token ? { Authorization: 'Bearer ' + token } : {} }));
+  return r.status;
+};
+const chatImg = await chatUp(tokA);
+ok('upload imagem ok', chatImg.status === 200 && !!chatImg.data.url);
+const mImg = await j('POST', '/api/rooms/' + gid + '/messages',
+  { text: 'olha essa foto', imageUrl: chatImg.data.url,
+    imageW: 800, imageH: 600 }, tokA);
+ok('mensagem com imagem + legenda',
+  mImg.status === 201 && mImg.data.message.imageUrl === chatImg.data.url &&
+  mImg.data.message.imageW === 800);
+ok('membro le imagem da sala', (await getUp(chatImg.data.url, tokB)) === 200);
+const regC = await j('POST', '/api/auth/register',
+  { name: 'Cida Sala', username: 'cida_sala',
+    email: 'cida@sala.dev', password: 'segredo4' });
+ok('nao-membro nao le imagem da sala -> 404',
+  (await getUp(chatImg.data.url, regC.data.token)) === 404);
+ok('sem login nao le imagem da sala -> 404',
+  (await getUp(chatImg.data.url, null)) === 404);
+const chatTxt = await chatUp(tokA, 'text/plain', 100);
+ok('imagem invalida (texto) -> 400',
+  (await j('POST', '/api/rooms/' + gid + '/messages',
+    { imageUrl: chatTxt.data.url }, tokA)).status === 400);
+const chatBig = await chatUp(tokA, 'image/jpeg', 1600000);
+ok('imagem >1,5MB -> 413',
+  (await j('POST', '/api/rooms/' + gid + '/messages',
+    { imageUrl: chatBig.data.url }, tokA)).status === 413);
+const mReplyImg = await j('POST', '/api/rooms/' + gid + '/messages',
+  { text: 'linda!', replyToId: mImg.data.message.id }, tokB);
+ok('citacao de imagem guarda miniatura',
+  mReplyImg.status === 201 &&
+  mReplyImg.data.message.replyTo.imageUrl === chatImg.data.url);
+await j('DELETE', '/api/rooms/' + gid + '/messages/' +
+  mImg.data.message.id, undefined, tokA);
+ok('apagar mensagem apaga imagem -> 404',
+  (await getUp(chatImg.data.url, tokA)) === 404);
 
 console.log(`\n${pass} passaram, ${fail} falharam`);
 process.exit(fail ? 1 : 0);
