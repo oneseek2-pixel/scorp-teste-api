@@ -141,6 +141,7 @@ const pubUser = (a, viewerId) => ({
   premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   profileRing: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? (a.profileRing || null) : null,
   nameSticker: nameStickerOut(a),
+  fanTeam: a.fanTeam && a.fanTeam.name ? { name: a.fanTeam.name, color: a.fanTeam.color || 'blue' } : null,
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
 });
 const COLLECTIONS = ['posts', 'users', 'spaces', 'communities', 'lists', 'conversations', 'notifications',
@@ -797,7 +798,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 20, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 21, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1062,6 +1063,25 @@ export class ScorpState {
         me.nameSticker = st.value;
         this.syncUserIntoState(me); await this.save();
         return send(200, { ok: true, nameSticker: nameStickerOut(me) });
+      }
+      if (path === '/api/profile/fan-team' &&
+          (req.method === 'POST' || req.method === 'DELETE')) {
+        // v21: torcedor/time no perfil (texto do usuario, sem logo
+        // oficial). So aparece no perfil, nao nas publicacoes.
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (req.method === 'DELETE' || !String(body.name || '').trim()) {
+          me.fanTeam = null;
+          this.syncUserIntoState(me); await this.save();
+          return send(200, { ok: true, fanTeam: null });
+        }
+        const name = String(body.name).trim().replace(/\s+/g, ' ');
+        if (name.length < 2 || name.length > 40 || /[<>]/.test(name))
+          return send(400, { error: 'Time: de 2 a 40 caracteres, sem símbolos.' });
+        const COLORS = ['blue','red','green','purple','orange','gold','pink','teal'];
+        const color = COLORS.includes(String(body.color || '')) ? String(body.color) : 'blue';
+        me.fanTeam = { name, color };
+        this.syncUserIntoState(me); await this.save();
+        return send(200, { ok: true, fanTeam: me.fanTeam });
       }
       if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
       if (path === '/api/premium/redeem' && req.method === 'POST') {
@@ -1610,6 +1630,7 @@ export class ScorpState {
               handle: a ? a.username : '',
               nickname: m.nickname || null,
               nameSticker: nameStickerOut(a),
+  fanTeam: a.fanTeam && a.fanTeam.name ? { name: a.fanTeam.name, color: a.fanTeam.color || 'blue' } : null,
               avatarUrl: a ? (a.avatar || './assets/default_avatar.svg') : './assets/default_avatar.svg',
               role: m.role };
           });
