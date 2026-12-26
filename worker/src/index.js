@@ -322,7 +322,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 6, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 7, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -474,15 +474,25 @@ export class ScorpState {
         if (!me) return send(401, { error: 'Faça login para resgatar o código.', codeStatus: 'invalid' });
         const CODES = ['SCORP-VIP-2026', 'SCORP-GOLD-91X', 'SCORP-ELITE-77K', 'SCORP-PRIME-42M', 'SCORP-STAR-88Z', 'SCORP-FOUNDER-01'];
         const code = String(body.code || '').trim().toUpperCase().replace(/\s+/g, '');
-        if (!CODES.includes(code)) return send(400, { error: 'Código inválido. Verifique e tente novamente.', codeStatus: 'invalid' });
+        /* Codigos de acesso numericos (maratona 2026-12-25): validados
+           aqui por hash, uso unico por conta. Antes a lista de hashes
+           vivia no cliente e o uso unico era so no aparelho. Os codigos
+           ja distribuidos continuam valendo. */
+        const CODE_HASHES = ['78b46c73ffd76143b90044e285b6e4d7ba3d6a40178823b7368c31b15172ed19', '0ef07b8589a2353b84d493129368a10ccb99ad1ee37ef48bcd538e6cabb040dd', '83ee812f363a2da5be75cbf7e49bdc5395b1e6bee8f751f9a8670af317578cd8', 'd4717d6867bf4054d82eee1295b1e303b8ffc9333548efa025d30d8c3e651959', 'ca1d71c8a9f1b2f37ceb9c6a9351956209ada04a168c7c00bca80c3fe9c910a5'];
+        let codeKey = code;
+        if (!CODES.includes(code)) {
+          const h = await sha256Hex(code);
+          if (!CODE_HASHES.includes(h)) return send(400, { error: 'Código inválido. Verifique e tente novamente.', codeStatus: 'invalid' });
+          codeKey = 'hash:' + h;
+        }
         db.premiumUsedCodes = db.premiumUsedCodes || {};
-        const usedBy = db.premiumUsedCodes[code];
+        const usedBy = db.premiumUsedCodes[codeKey];
         if (usedBy && usedBy !== me.id) return send(409, { error: 'Este código já foi utilizado e não está mais disponível.', codeStatus: 'already_used' });
         if (!usedBy) {
           const now = Date.now();
           me.premiumTier = 'premium'; me.premiumActivatedAt = new Date(now).toISOString();
           me.premiumExpiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(); me.premiumDurationDays = 30;
-          db.premiumUsedCodes[code] = me.id;
+          db.premiumUsedCodes[codeKey] = me.id;
         }
         this.syncUserIntoState(me); await this.save();
         return send(200, { ok: true, codeStatus: usedBy ? 'already_redeemed' : 'redeemed', durationDays: 30, expiresAt: me.premiumExpiresAt, user: pubUser(me) });
