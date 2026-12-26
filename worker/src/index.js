@@ -348,9 +348,16 @@ export class ScorpState {
       description: room.description || '', visibility: room.visibility,
       handle: room.handle || null, ownerId: room.ownerId,
       photoUrl: room.photoUrl || null,
+      /* Selo da sala: dourado canal oficial; azul concessao manual
+         (campo verifiedBlue ou sala oficial Resenha do Detetive,
+         pedido do dono 25/12 23:25). Usuario nao se auto-verifica:
+         nenhum endpoint aceita verified do cliente. */
       verified: (room.kind === 'channel' &&
         this.roomReserved(room.name, room.handle) &&
-        this.roomOfficial(ow)) ? 'gold' : null,
+        this.roomOfficial(ow)) ? 'gold'
+        : (room.verifiedBlue === true ||
+           String(room.handle || '').toLowerCase() === 'resenha_do_detetive')
+          ? 'blue' : null,
       owner: ow ? { id: ow.id, name: ow.name, handle: ow.username,
         avatarUrl: ow.avatar || './assets/default_avatar.svg' } : null,
       memberCount: (room.members || []).length,

@@ -389,7 +389,10 @@ function roomSummary(room, me, opts = {}) {
     photoUrl: room.photoUrl || null,
     verified: (room.kind === 'channel' &&
       roomReserved(room.name, room.handle) &&
-      roomOfficial(ow)) ? 'gold' : null,
+      roomOfficial(ow)) ? 'gold'
+      : (room.verifiedBlue === true ||
+         String(room.handle || '').toLowerCase() === 'resenha_do_detetive')
+        ? 'blue' : null,
     owner: ow ? { id: ow.id, name: ow.name, handle: ow.username,
       avatarUrl: ow.avatar || './assets/default_avatar.svg' } : null,
     memberCount: (room.members || []).length, joined: !!role, role,
