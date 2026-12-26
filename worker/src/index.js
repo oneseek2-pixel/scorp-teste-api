@@ -588,6 +588,43 @@ export class ScorpState {
     return JSON.stringify(next) !== before;
   }
 
+  /* Midia data: embutida no state (post/avatar/banner) vira upload
+     de verdade e o state passa a carregar so a URL. Era a causa do
+     /api/state de 1,5 MB: um unico video data: de 1,4 MB num post.
+     Idempotente: id derivado do conteudo, roda antes de servir. */
+  async extractDataMedia() {
+    const st = this.db.state;
+    let changed = false;
+    const extract = async (value) => {
+      if (typeof value !== 'string' || value.length < 30000) return value;
+      const m = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(value);
+      if (!m || !m[2]) return value;
+      const id = 'm_' + (await sha256Hex(value)).slice(0, 24);
+      if (!this.db.uploads[id]) {
+        try { await this.storeUpload(id, m[1] || 'application/octet-stream', base64ToBytes(m[3])); }
+        catch (e) { return value; }
+      }
+      changed = true;
+      return '/api/uploads/' + id;
+    };
+    for (const p of st.posts || []) {
+      if (!p || !Array.isArray(p.media)) continue;
+      for (const item of p.media)
+        if (item && typeof item.url === 'string') item.url = await extract(item.url);
+    }
+    for (const u of st.users || []) {
+      if (!u) continue;
+      u.avatar = await extract(u.avatar);
+      u.banner = await extract(u.banner);
+    }
+    for (const a of this.db.accounts || []) {
+      a.avatar = await extract(a.avatar);
+      a.banner = await extract(a.banner);
+    }
+    if (changed) await this.save();
+    return changed;
+  }
+
   /* Estado filtrado por quem pede: DM/notificacao/payout alheios e
      email/aniversario de terceiros nao saem do servidor. Colecoes
      sempre presentes (bundle troca ausente por seed). */
@@ -981,7 +1018,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 26, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 27, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1125,6 +1162,7 @@ export class ScorpState {
           .replace(/^W\//, '').replace(/^"|"$/g, '');
         const stateHeaders = { 'X-State-Updated-At': db.updatedAt,
           'ETag': '"' + db.updatedAt + '"' };
+        await this.extractDataMedia();
         if ((since && since === db.updatedAt) || inm === db.updatedAt)
           return send(304, null, stateHeaders);
         for (const a of db.accounts) this.syncUserIntoState(a);
@@ -1132,7 +1170,7 @@ export class ScorpState {
       }
       if (path === '/api/state' && req.method === 'PUT') {
         if (!me) return send(401, { error: 'Faça login para sincronizar.' });
-        this.mergeSync(body, me); await this.save();
+        this.mergeSync(body, me); await this.extractDataMedia(); await this.save();
         return send(200, { ok: true, state: this.stateFor(me) },
           { 'X-State-Updated-At': db.updatedAt, 'ETag': '"' + db.updatedAt + '"' });
       }
@@ -1142,13 +1180,13 @@ export class ScorpState {
       }
       if (path === '/api/sync' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para sincronizar.' });
-        this.mergeSync(body, me); await this.save();
+        this.mergeSync(body, me); await this.extractDataMedia(); await this.save();
         return send(200, { ok: true, state: this.stateFor(me) },
           { 'X-State-Updated-At': db.updatedAt, 'ETag': '"' + db.updatedAt + '"' });
       }
       if (path === '/api/posts' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });
-        this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }, me); await this.save();
+        this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }, me); await this.extractDataMedia(); await this.save();
         return send(200, { ok: true, posts: db.state.posts }, { 'X-State-Updated-At': db.updatedAt });
       }
 
@@ -1744,6 +1782,7 @@ export class ScorpState {
           .replace(/^W\//, '').replace(/^"|"$/g, '');
         const liveHeaders = { 'X-State-Updated-At': db.updatedAt,
           'ETag': '"' + db.updatedAt + '"' };
+        await this.extractDataMedia();
         if ((since && since === db.updatedAt) || inm === db.updatedAt)
           return send(304, null, liveHeaders);
         const ids = new Set([sp.hostId, ...(sp.speakerIds || []),
