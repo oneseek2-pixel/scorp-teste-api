@@ -35,6 +35,44 @@ const REC_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ROOM_MSG_CAP = 2000;
 const ROOM_MSG_MAX_CHARS = 1_500_000;
 const ROOM_REACTIONS = ['❤️', '👍', '🔥', '😂', '😮', '😢'];
+// v16: mensagens ricas em sala. Tetos de anexo (bytes, decimais como
+// o resto da API): arquivo 10 MB, audio 5 MB, video 15 MB.
+const ROOM_ATTACH_CAPS = { file: 10_000_000, audio: 5_000_000, video: 15_000_000 };
+const ROOM_MSG_KINDS = ['text', 'image', 'file', 'audio', 'video',
+  'location', 'poll', 'checklist', 'sticker'];
+// Figurinhas (v16, dono 25/12 23:57): URL https remota de host da
+// lista (ou subdominio). Servidor nao baixa nem republica a imagem.
+const STICKER_HOSTS = { flye: ['flye.win'], imgflip: ['i.imgflip.com'],
+  giphy: ['media.giphy.com', 'i.giphy.com'],
+  memestack: ['api.memestack.ai', 'memestack.ai'] };
+function stickerCheck(url, source) {
+  const bad = { ok: false,
+    error: 'Figurinha inválida: use uma imagem https do Flye, Imgflip, Giphy ou MemeStack.' };
+  if (typeof url !== 'string' || !url.trim() || url.length > 2000) return bad;
+  let u;
+  try { u = new URL(url.trim()); } catch { return bad; }
+  if (u.protocol !== 'https:' || u.username || u.password) return bad;
+  const host = u.hostname.toLowerCase();
+  const found = Object.entries(STICKER_HOSTS).find(([, hosts]) =>
+    hosts.some(h => host === h || host.endsWith('.' + h)));
+  if (!found) return bad;
+  if (source !== undefined && source !== null && source !== '') {
+    if (!Object.hasOwn(STICKER_HOSTS, String(source)))
+      return { ok: false, error: 'Fonte da figurinha inválida: use flye, imgflip, giphy ou memestack.' };
+    if (String(source) !== found[0])
+      return { ok: false, error: 'A fonte não combina com o endereço da figurinha.' };
+  }
+  return { ok: true, value: { url: u.toString(), source: found[0] } };
+}
+const isPremiumActive = (a) => !!a && a.premiumTier === 'premium' &&
+  !!a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now();
+// Figurinha ao lado do nome: so Premium ativo expoe; expirado some
+// da saida mas fica guardado e volta ao renovar (igual ao arco).
+function nameStickerOut(a) {
+  if (!isPremiumActive(a) || !a.nameSticker?.url) return null;
+  const st = stickerCheck(a.nameSticker.url, a.nameSticker.source);
+  return st.ok ? st.value : null;
+}
 
 const emptyState = () => ({
   currentUserId: '', users: [], followingIds: [], followEdges: {},
@@ -102,6 +140,7 @@ const pubUser = (a, viewerId) => ({
   verified: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : 'none', followersCount: 0, followingCount: 0,
   premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   profileRing: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? (a.profileRing || null) : null,
+  nameSticker: nameStickerOut(a),
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
 });
 const COLLECTIONS = ['posts', 'users', 'spaces', 'communities', 'lists', 'conversations', 'notifications',
@@ -318,7 +357,25 @@ export class ScorpState {
     const a = this.db.accounts.find(x => x.id === msg.authorId);
     return { id: msg.id, authorId: msg.authorId,
       authorName: a ? a.name : (msg.authorName || 'Conta removida'),
-      text: msg.text || '', hasImage: !!msg.imageUrl };
+      text: msg.text || this.roomLastMessageText(msg),
+      kind: msg.kind || (msg.imageUrl ? 'image' : 'text'),
+      hasImage: !!msg.imageUrl, hasAttachment: !!msg.attachment };
+  }
+  // v16: texto legivel da ultima mensagem por kind (lastMessage,
+  // pin e citacao de resposta compartilham).
+  roomLastMessageText(msg) {
+    const kind = msg.kind || (msg.imageUrl ? 'image' : 'text');
+    switch (kind) {
+      case 'image': return msg.text ? 'Foto · ' + msg.text : 'Foto';
+      case 'file': return 'Arquivo · ' + (msg.attachment?.name || 'arquivo');
+      case 'audio': return 'Áudio';
+      case 'video': return 'Vídeo';
+      case 'location': return 'Localização';
+      case 'poll': return 'Enquete · ' + (msg.poll?.question || '');
+      case 'checklist': return 'Lista · ' + (msg.checklist?.title || '');
+      case 'sticker': return 'Figurinha';
+      default: return msg.text || '';
+    }
   }
   roomReserved(name, handle) {
     const norm = String(name || '').toLowerCase().replace(/ø/g, 'o')
@@ -359,6 +416,7 @@ export class ScorpState {
            String(room.handle || '').toLowerCase() === 'resenha_do_detetive')
           ? 'blue' : null,
       owner: ow ? { id: ow.id, name: ow.name, handle: ow.username,
+        nameSticker: nameStickerOut(ow),
         avatarUrl: ow.avatar || './assets/default_avatar.svg' } : null,
       memberCount: (room.members || []).length,
       joined: !!role, role,
@@ -369,23 +427,86 @@ export class ScorpState {
       lastMessage: room.lastMessage || null,
       updatedAt: room.updatedAt, createdAt: room.createdAt };
   }
-  roomMessageOut(msg, me) {
+  /* v16: room entra p/ apelido/cargo ATUAIS do autor (vale tambem
+     p/ mensagens antigas) e p/ nomes de votantes/quem marcou item.
+     Sem room (compat), authorNickname/authorRole vem null. */
+  roomMessageOut(msg, me, room = null) {
     const a = this.db.accounts.find(x => x.id === msg.authorId);
+    const authorMember = room
+      ? (room.members || []).find(m => m.id === msg.authorId) : null;
     const reactions = {};
     for (const [emoji, ids] of Object.entries(msg.reactions || {}))
       if (Array.isArray(ids) && ids.length)
         reactions[emoji] = { count: ids.length, mine: !!me && ids.includes(me.id) };
+    const kind = msg.kind || (msg.imageUrl ? 'image' : 'text');
+    let poll = null;
+    if (msg.poll) {
+      const p = msg.poll;
+      const closed = !!(p.closesAt && Date.parse(p.closesAt) <= Date.now());
+      const myVotes = (p.options || [])
+        .filter(o => me && (o.votes || []).includes(me.id)).map(o => o.id);
+      const voterIds = new Set();
+      for (const o of p.options || []) for (const id of o.votes || []) voterIds.add(id);
+      poll = { question: p.question, description: p.description || '',
+        multiple: !!p.multiple, showVoters: !!p.showVoters,
+        allowChange: p.allowChange !== false, allowAdd: !!p.allowAdd,
+        shuffle: !!p.shuffle, closesAt: p.closesAt || null, closed,
+        totalVotes: (p.options || [])
+          .reduce((n, o) => n + (o.votes || []).length, 0),
+        voterCount: voterIds.size, myVotes,
+        // Quiz: gabarito so depois que EU votei ou a enquete fechou.
+        correctIndexes: (myVotes.length || closed)
+          ? (p.correctIndexes || null) : null,
+        options: (p.options || []).map(o => {
+          const out = { id: o.id, text: o.text,
+            votes: (o.votes || []).length };
+          if (p.showVoters) out.voters = (o.votes || []).map(id => {
+            const v = this.db.accounts.find(x => x.id === id);
+            const vm = room
+              ? (room.members || []).find(m => m.id === id) : null;
+            return { id, name: v ? v.name : 'Conta removida',
+              handle: v ? v.username : '',
+              nickname: vm?.nickname || null };
+          });
+          return out;
+        }) };
+    }
+    let checklist = null;
+    if (msg.checklist) {
+      checklist = { title: msg.checklist.title,
+        items: (msg.checklist.items || []).map(it => {
+          const who = it.doneBy
+            ? this.db.accounts.find(x => x.id === it.doneBy) : null;
+          const wm = (room && it.doneBy)
+            ? (room.members || []).find(m => m.id === it.doneBy) : null;
+          return { id: it.id, text: it.text,
+            doneBy: it.doneBy || null, doneAt: it.doneAt || null,
+            doneByName: it.doneBy
+              ? (who ? who.name : 'Conta removida') : null,
+            doneByHandle: who ? who.username : null,
+            doneByNickname: wm?.nickname || null };
+        }) };
+    }
     return { id: msg.id, roomId: msg.roomId, authorId: msg.authorId,
       authorName: a ? a.name : (msg.authorName || 'Conta removida'),
       authorHandle: a ? a.username : (msg.authorHandle || ''),
+      authorNickname: authorMember?.nickname || null,
+      authorRole: authorMember?.role || null,
       authorAvatar: a ? (a.avatar || './assets/default_avatar.svg') : (msg.authorAvatar || './assets/default_avatar.svg'),
       authorVerified: (() => { const h = String(a ? a.username : (msg.authorHandle || '')).toLowerCase();
         if (h === 'scorp' || h === 'oscix') return 'gold';
         return (a && a.premiumTier === 'premium' && a.premiumExpiresAt &&
           Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : null; })(),
+      kind,
       replyTo: msg.replyTo || null,
       imageUrl: msg.imageUrl || null,
       imageW: msg.imageW || null, imageH: msg.imageH || null,
+      attachment: msg.attachment || null,
+      stickerUrl: msg.stickerUrl || null,
+      stickerSource: msg.stickerSource || null,
+      authorNameSticker: nameStickerOut(a),
+      location: msg.location || null,
+      poll, checklist,
       text: msg.text, at: msg.at, seq: msg.seq, reactions };
   }
   findRoom(idOrHandle) {
@@ -481,6 +602,7 @@ export class ScorpState {
           const safe = { ...clean };
           delete safe.verified; delete safe.premiumTier;
           delete safe.premiumExpiresAt; delete safe.isBot;
+          delete safe.nameSticker; delete safe.profileRing;
           map.set(item.id, { ...prev, ...safe });
           continue;
         }
@@ -675,13 +797,20 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 15, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 16, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
       if (path === '/api/auth/check-username') {
         const u = (url.searchParams.get('username') || '').replace(/^@/, '').toLowerCase();
         return send(200, { available: !!u && !db.accounts.some(a => a.username.toLowerCase() === u), normalized: u });
+      }
+      if (path === '/api/auth/username-available' && req.method === 'GET') {
+        const u = String(url.searchParams.get('u') || '').replace(/^@/, '').trim();
+        if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u))
+          return send(200, { available: false, reason: 'formato' });
+        const taken = db.accounts.some(a => a.username.toLowerCase() === u.toLowerCase());
+        return send(200, { available: !taken, reason: taken ? 'em-uso' : null });
       }
       if (path === '/api/auth/register' && req.method === 'POST') {
         if (this.rateLimited('register:' + clientIp(req), 10, 60 * 60 * 1000))
@@ -699,12 +828,42 @@ export class ScorpState {
           return send(409, { error: 'Esse @usuário já existe no ambiente de teste.' });
         if (db.accounts.some(a => a.email === email))
           return send(409, { error: 'Esse e-mail já tem conta no ambiente de teste.' });
+        /* Nascimento (dono 26/12 00:16): fluxo novo manda birthDate;
+           servidor valida 18+ e guarda SO o ano + verificacao, nao
+           a data completa. Cliente antigo sem birthDate segue. */
+        let birthYear = null;
+        if (body.birthDate !== undefined && body.birthDate !== null && body.birthDate !== '') {
+          const bm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(body.birthDate));
+          if (!bm) return send(400, { error: 'Data de nascimento inválida.' });
+          const by = Number(bm[1]), bmo = Number(bm[2]), bd = Number(bm[3]);
+          const birth = new Date(Date.UTC(by, bmo - 1, bd));
+          if (birth.getUTCFullYear() !== by || birth.getUTCMonth() !== bmo - 1 || birth.getUTCDate() !== bd)
+            return send(400, { error: 'Data de nascimento inválida.' });
+          const nowD = new Date();
+          let age = nowD.getUTCFullYear() - by;
+          if (nowD.getUTCMonth() < bmo - 1 ||
+              (nowD.getUTCMonth() === bmo - 1 && nowD.getUTCDate() < bd)) age--;
+          if (age < 18)
+            return send(403, { error: 'A Scorp é para maiores de 18 anos.' });
+          if (age > 120)
+            return send(400, { error: 'Data de nascimento inválida.' });
+          birthYear = by;
+        }
         const a = { id: 'u_' + randomHex(8),
           name: String(body.name || username).slice(0, 80), username, email,
           bio: String(body.bio || '').slice(0, 500),
           avatar: typeof body.avatar === 'string' && body.avatar.length <= 3_000_000 ? body.avatar : './assets/default_avatar.svg',
+          birthYear, ageVerified: birthYear !== null,
           publicKeyJwk: body.publicKeyJwk || null, ...(await hashPw(String(body.password))) };
-        db.accounts.push(a); return authReply(a, true);
+        db.accounts.push(a);
+        /* Conta nova segue @italo automaticamente (regra do dono). */
+        const italo = db.accounts.find(x =>
+          x.username.toLowerCase() === 'italo' && x.id !== a.id);
+        if (italo) {
+          db.state.followEdges = db.state.followEdges || {};
+          db.state.followEdges[a.id] = [italo.id];
+        }
+        return authReply(a, true);
       }
       if ((path === '/api/auth/login' || path === '/api/auth/social') && req.method === 'POST') {
         const idf = String(body.identifier || body.email || body.username || '').replace(/^@/, '').trim().toLowerCase();
@@ -839,6 +998,24 @@ export class ScorpState {
         me.profileRing = ring === 'none' ? null : ring;
         this.syncUserIntoState(me); await this.save();
         return send(200, { ok: true, profileRing: me.profileRing });
+      }
+      if (path === '/api/me/name-sticker' &&
+          (req.method === 'PATCH' || req.method === 'DELETE')) {
+        // v16: figurinha ao lado do nome, so Premium (igual ao arco).
+        // PATCH {url, source} salva; DELETE ou {url:null} remove.
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (req.method === 'DELETE' || body.url === null || body.url === '') {
+          me.nameSticker = null;
+          this.syncUserIntoState(me); await this.save();
+          return send(200, { ok: true, nameSticker: null });
+        }
+        const st = stickerCheck(body.url, body.source);
+        if (!st.ok) return send(400, { error: st.error });
+        if (!isPremiumActive(me))
+          return send(403, { error: 'A figurinha ao lado do nome é só para Premium.' });
+        me.nameSticker = st.value;
+        this.syncUserIntoState(me); await this.save();
+        return send(200, { ok: true, nameSticker: nameStickerOut(me) });
       }
       if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
       if (path === '/api/premium/redeem' && req.method === 'POST') {
@@ -1333,7 +1510,8 @@ export class ScorpState {
           });
           return send(200, { rooms: visible.slice(0, 200).map(r => this.roomSummary(r, me)) });
         }
-        const roomM = /^\/api\/rooms\/([^/]+)(?:\/(join|leave|messages|pin|invite|members)(?:\/([^/]+)(?:\/(react|role))?)?)?$/.exec(path);
+        // v16: + members/:id/nickname e messages/:id/(vote|options|check)
+        const roomM = /^\/api\/rooms\/([^/]+)(?:\/(join|leave|messages|pin|invite|members)(?:\/([^/]+)(?:\/(react|role|nickname|vote|options|check))?)?)?$/.exec(path);
         if (!roomM) return notFound();
         const room = this.findRoom(decodeURIComponent(roomM[1]));
         if (!room) return notFound();
@@ -1363,7 +1541,7 @@ export class ScorpState {
             const msgs = await this.loadRoomMsgs(room.id);
             return send(200, { room: this.roomSummary(room, me, { inviteValid }),
               members: [], membersOffset: 0, hasMoreMembers: false,
-              messages: msgs.slice(-50).map(m => this.roomMessageOut(m, me)) });
+              messages: msgs.slice(-50).map(m => this.roomMessageOut(m, me, room)) });
           }
           const mLimit = Math.min(50, Math.max(1,
             Number(url.searchParams.get('membersLimit')) || 50));
@@ -1373,8 +1551,9 @@ export class ScorpState {
           const mq = String(url.searchParams.get('membersQ') || '').trim().toLowerCase();
           const pool = mq ? room.members.filter(m => {
             const a = byId.get(m.id);
-            return a && (a.name.toLowerCase().includes(mq) ||
-              a.username.toLowerCase().includes(mq.replace(/^@/, '')));
+            return (a && (a.name.toLowerCase().includes(mq) ||
+              a.username.toLowerCase().includes(mq.replace(/^@/, '')))) ||
+              String(m.nickname || '').toLowerCase().includes(mq);
           }) : room.members;
           const sorted = [...pool].sort((a, b) =>
             ((rank[a.role] ?? 3) - (rank[b.role] ?? 3)) ||
@@ -1383,17 +1562,25 @@ export class ScorpState {
             const a = byId.get(m.id);
             return { id: m.id, name: a ? a.name : 'Conta removida',
               handle: a ? a.username : '',
+              nickname: m.nickname || null,
+              nameSticker: nameStickerOut(a),
               avatarUrl: a ? (a.avatar || './assets/default_avatar.svg') : './assets/default_avatar.svg',
               role: m.role };
           });
           const msgs = await this.loadRoomMsgs(room.id);
           return send(200, { room: this.roomSummary(room, me), members,
             membersOffset: mOffset, hasMoreMembers: mOffset + mLimit < sorted.length,
-            messages: msgs.slice(-50).map(m => this.roomMessageOut(m, me)) });
+            messages: msgs.slice(-50).map(m => this.roomMessageOut(m, me, room)) });
         }
         if (!sub && req.method === 'PATCH') {
-          if (role !== 'owner' && role !== 'admin')
-            return send(403, { error: 'Só o dono e admins editam o grupo ou canal.' });
+          // v16: moderador edita nome/descricao/foto; visibilidade e
+          // handle seguem so dono/admin (checagem antes de mutar,
+          // p/ nao aplicar metade da edicao).
+          if (!['owner', 'admin', 'moderator'].includes(role))
+            return send(403, { error: 'Só o dono, admins e moderadores editam o grupo ou canal.' });
+          if (role === 'moderator' &&
+              (body.visibility !== undefined || body.handle !== undefined))
+            return send(403, { error: 'Moderador não muda a visibilidade nem o @handle: só o dono e admins.' });
           const nextName = body.name !== undefined ? String(body.name || '').trim() : room.name;
           const nextHandle = body.handle !== undefined
             ? (body.handle === null || String(body.handle).trim() === '' ? null
@@ -1536,7 +1723,43 @@ export class ScorpState {
           await this.saveRooms();
           this.emitRooms('role', room.id);
           return send(200, { room: this.roomSummary(room, me),
-            member: { id: target.id, role: target.role } });
+            member: { id: target.id, role: target.role,
+              nickname: target.nickname || null } });
+        }
+        if (sub === 'members' && mid && roomM[4] === 'nickname' &&
+            req.method === 'PATCH') {
+          // v16: apelido de membro. Dono/admin/moderador poe ou tira;
+          // o dono nao recebe apelido; vazio/null remove.
+          if (!['owner', 'admin', 'moderator'].includes(role))
+            return send(403, { error: 'Só o dono, admins e moderadores mudam apelidos.' });
+          const target = (room.members || []).find(m => m.id === mid);
+          if (!target) return send(404, { error: 'Membro não encontrado nesta sala.' });
+          if (target.id === room.ownerId || target.role === 'owner')
+            return send(403, { error: 'O dono não recebe apelido.' });
+          if (!('nickname' in body))
+            return send(400, { error: 'Informe nickname (vazio ou null para remover).' });
+          if (body.nickname === null ||
+              (typeof body.nickname === 'string' && !body.nickname.trim())) {
+            delete target.nickname;
+          } else {
+            if (typeof body.nickname !== 'string')
+              return send(400, { error: 'Apelido: de 1 a 32 caracteres.' });
+            const nick = body.nickname.trim();
+            if (!nick || nick.length > 32 || /[\u0000-\u001f\u007f]/.test(nick))
+              return send(400, { error: 'Apelido: de 1 a 32 caracteres, sem quebra de linha.' });
+            target.nickname = nick;
+          }
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('nickname', room.id);
+          const ta = db.accounts.find(x => x.id === target.id);
+          return send(200, { ok: true, member: { id: target.id,
+            name: ta ? ta.name : 'Conta removida',
+            handle: ta ? ta.username : '',
+            nickname: target.nickname || null,
+            avatarUrl: ta ? (ta.avatar || './assets/default_avatar.svg')
+              : './assets/default_avatar.svg',
+            role: target.role } });
         }
         if (sub === 'messages' && !mid && req.method === 'POST') {
           if (!isMember)
@@ -1544,6 +1767,22 @@ export class ScorpState {
           if (room.kind === 'channel' && role !== 'owner' && role !== 'admin')
             return send(403, { error: 'Num canal, só o dono e admins publicam.' });
           const text = String(body.text || '').trim();
+          if (text.length > 2000)
+            return send(400, { error: 'Mensagem: de 1 a 2000 caracteres.' });
+          // v16: kind da mensagem. Sem kind: imagem se veio imageUrl,
+          // senao texto (contrato v15 intacto).
+          const kind = body.kind === undefined
+            ? (body.imageUrl ? 'image' : 'text') : String(body.kind);
+          if (!ROOM_MSG_KINDS.includes(kind))
+            return send(400, { error: 'Tipo de mensagem inválido.' });
+          if (kind === 'text' && body.imageUrl && body.attachmentUrl)
+            return send(400, { error: 'Envie imagem ou anexo, não os dois.' });
+          if (!['text', 'image'].includes(kind) && body.imageUrl)
+            return send(400, { error: 'Envie imagem ou o outro conteúdo, não os dois.' });
+          if (!['file', 'audio', 'video'].includes(kind) && body.attachmentUrl)
+            return send(400, { error: 'Anexo só em mensagem de arquivo, áudio ou vídeo.' });
+          if (kind !== 'sticker' && body.stickerUrl)
+            return send(400, { error: 'Figurinha só em mensagem do tipo sticker.' });
           // Imagem no chat (dono 25/12 22:38): upload proprio ja
           // existente, imagem, teto 1,5 MB (cliente comprime p/
           // ~900 KB). A imagem fica marcada com a sala e so membro
@@ -1564,8 +1803,147 @@ export class ScorpState {
             imageH = Math.min(4000, Math.max(1, Number(body.imageH) || 0)) || null;
             meta.roomId = room.id; meta.ownerId = me.id;
           }
-          if ((!text && !imageUrl) || text.length > 2000)
+          // v16: anexo file/audio/video = upload proprio existente,
+          // marcado com a sala (leitura so membro/previa, igual imagem).
+          let attachment = null;
+          if (['file', 'audio', 'video'].includes(kind)) {
+            const am = /^\/api\/uploads\/([a-f0-9]{20})$/
+              .exec(String(body.attachmentUrl || ''));
+            const meta = am && db.uploads ? db.uploads[am[1]] : null;
+            if (!meta)
+              return send(400, { error: 'Anexo inválido. Envie o arquivo de novo.' });
+            const mime = String(meta.type || 'application/octet-stream');
+            if (kind === 'audio' && !mime.startsWith('audio/'))
+              return send(400, { error: 'Áudio inválido: o arquivo enviado não é áudio.' });
+            if (kind === 'video' && !mime.startsWith('video/'))
+              return send(400, { error: 'Vídeo inválido: o arquivo enviado não é vídeo.' });
+            const name = String(body.attachmentName || '').trim().slice(0, 120) ||
+              (kind === 'file' ? 'arquivo' : kind);
+            if (kind === 'file' &&
+                (['application/x-msdownload', 'application/x-executable',
+                  'application/x-msdos-program', 'application/x-sh',
+                  'application/x-bat', 'application/x-msi']
+                  .includes(mime.toLowerCase()) ||
+                 /\.(exe|bat|cmd|com|scr|msi|dll|ps1|vbs|sh)$/i.test(name)))
+              return send(400, { error: 'Arquivo executável não é permitido na conversa.' });
+            if (Number(meta.size || 0) > ROOM_ATTACH_CAPS[kind])
+              return send(413, { error: kind === 'file'
+                ? 'Arquivo maior que 10 MB. Envie um menor.'
+                : kind === 'audio'
+                  ? 'Áudio maior que 5 MB. Envie um menor.'
+                  : 'Vídeo maior que 15 MB. Envie um menor.' });
+            if (meta.roomId && meta.roomId !== room.id)
+              return send(403, { error: 'Esse anexo pertence a outra conversa.' });
+            let durationSec = null;
+            if (body.durationSec !== undefined && body.durationSec !== null) {
+              const d = Number(body.durationSec);
+              if (!Number.isFinite(d) || d < 0 || d > 3600)
+                return send(400, { error: 'Duração inválida: de 0 a 3600 segundos.' });
+              durationSec = Math.round(d * 10) / 10;
+            }
+            meta.roomId = room.id; meta.ownerId = me.id;
+            attachment = { url: String(body.attachmentUrl), name,
+              size: Number(meta.size || 0), mime, durationSec };
+          }
+          // v16: figurinha remota (https, host da lista). O servidor
+          // NAO baixa nem republica: guarda so a URL e a fonte.
+          let stickerUrl = null, stickerSource = null;
+          if (kind === 'sticker') {
+            const st = stickerCheck(body.stickerUrl, body.stickerSource);
+            if (!st.ok) return send(400, { error: st.error });
+            stickerUrl = st.value.url; stickerSource = st.value.source;
+          }
+          let location = null;
+          if (kind === 'location') {
+            const loc = (body.location && typeof body.location === 'object')
+              ? body.location : null;
+            const lat = loc && typeof loc.lat === 'number' ? loc.lat : NaN;
+            const lng = loc && typeof loc.lng === 'number' ? loc.lng : NaN;
+            if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
+                !Number.isFinite(lng) || lng < -180 || lng > 180)
+              return send(400, { error: 'Localização inválida: latitude de -90 a 90 e longitude de -180 a 180.' });
+            let accuracy = null;
+            if (loc.accuracy !== undefined && loc.accuracy !== null) {
+              if (typeof loc.accuracy !== 'number' ||
+                  !Number.isFinite(loc.accuracy) || loc.accuracy < 0)
+                return send(400, { error: 'Precisão da localização inválida.' });
+              accuracy = loc.accuracy;
+            }
+            location = { lat, lng, accuracy,
+              label: typeof loc.label === 'string'
+                ? loc.label.trim().slice(0, 200) || null : null };
+          }
+          let poll = null;
+          if (kind === 'poll') {
+            const p = (body.poll && typeof body.poll === 'object')
+              ? body.poll : null;
+            if (!p) return send(400, { error: 'Enquete inválida: informe a pergunta e as opções.' });
+            const question = String(p.question || '').trim();
+            if (!question || question.length > 200)
+              return send(400, { error: 'Pergunta da enquete: de 1 a 200 caracteres.' });
+            const description = String(p.description || '').trim();
+            if (description.length > 280)
+              return send(400, { error: 'Descrição da enquete: até 280 caracteres.' });
+            if (!Array.isArray(p.options) ||
+                p.options.length < 2 || p.options.length > 12)
+              return send(400, { error: 'Enquete: de 2 a 12 opções.' });
+            const optTexts = p.options.map(o =>
+              String(typeof o === 'string' ? o : (o?.text || '')).trim());
+            if (optTexts.some(t => !t || t.length > 100))
+              return send(400, { error: 'Cada opção da enquete: de 1 a 100 caracteres.' });
+            if (new Set(optTexts.map(t => t.toLowerCase())).size !== optTexts.length)
+              return send(400, { error: 'Opções da enquete não podem se repetir.' });
+            let correctIndexes = null;
+            if (p.correctIndexes !== undefined && p.correctIndexes !== null &&
+                !(Array.isArray(p.correctIndexes) && !p.correctIndexes.length)) {
+              if (!Array.isArray(p.correctIndexes) ||
+                  p.correctIndexes.some(i => !Number.isInteger(i) ||
+                    i < 0 || i >= optTexts.length))
+                return send(400, { error: 'Resposta certa da enquete inválida.' });
+              correctIndexes = [...new Set(p.correctIndexes)].sort((a, b) => a - b);
+            }
+            let durationMin = null;
+            if (p.durationMin !== undefined && p.durationMin !== null) {
+              durationMin = Number(p.durationMin);
+              if (!Number.isFinite(durationMin) || durationMin <= 0 ||
+                  durationMin > 60 * 24 * 30)
+                return send(400, { error: 'Duração da enquete inválida: informe minutos acima de zero (até 30 dias).' });
+            }
+            poll = { question, description,
+              options: optTexts.map(t => ({ id: 'opt_' + randomHex(4),
+                text: t, votes: [] })),
+              multiple: !!p.multiple, showVoters: !!p.showVoters,
+              // Padrao: pode trocar o voto; allowChange:false trava.
+              allowChange: p.allowChange === undefined ? true : !!p.allowChange,
+              allowAdd: !!p.allowAdd, shuffle: !!p.shuffle,
+              correctIndexes,
+              closesAt: durationMin
+                ? new Date(Date.now() + durationMin * 60000).toISOString()
+                : null };
+          }
+          let checklist = null;
+          if (kind === 'checklist') {
+            const c = (body.checklist && typeof body.checklist === 'object')
+              ? body.checklist : null;
+            if (!c) return send(400, { error: 'Lista inválida: informe o título e os itens.' });
+            const title = String(c.title || '').trim();
+            if (!title || title.length > 120)
+              return send(400, { error: 'Título da lista: de 1 a 120 caracteres.' });
+            if (!Array.isArray(c.items) ||
+                c.items.length < 1 || c.items.length > 30)
+              return send(400, { error: 'Lista: de 1 a 30 itens.' });
+            const itemTexts = c.items.map(i =>
+              String(typeof i === 'string' ? i : (i?.text || '')).trim());
+            if (itemTexts.some(t => !t || t.length > 120))
+              return send(400, { error: 'Cada item da lista: de 1 a 120 caracteres.' });
+            checklist = { title,
+              items: itemTexts.map(t => ({ id: 'item_' + randomHex(4),
+                text: t, doneBy: null, doneAt: null })) };
+          }
+          if (kind === 'text' && !text && !imageUrl)
             return send(400, { error: 'Mensagem: de 1 a 2000 caracteres.' });
+          if (kind === 'image' && !imageUrl)
+            return send(400, { error: 'Imagem inválida. Envie de novo.' });
           const rlKey = 'room-msg:' + me.id + ':' + room.id;
           if (this.rateCheck(rlKey, 90, 60 * 1000))
             return send(429, { error: 'Muitas mensagens seguidas. Espere um pouco.' });
@@ -1576,9 +1954,10 @@ export class ScorpState {
           const msg = { id: 'rm_' + randomHex(8), roomId: room.id,
             authorId: me.id, authorName: me.name, authorHandle: me.username,
             authorAvatar: me.avatar || './assets/default_avatar.svg',
-            text, at: new Date(atMs).toISOString(), atMs,
+            kind, text, at: new Date(atMs).toISOString(), atMs,
             seq: room.nextSeq = (room.nextSeq || 1), reactions: {},
-            imageUrl, imageW, imageH,
+            imageUrl, imageW, imageH, attachment, location, poll, checklist,
+            stickerUrl, stickerSource,
           replyTo: (() => { const rid = String(body.replyToId || '');
             if (!rid) return null;
             const orig = msgs.find(m => m.id === rid);
@@ -1587,20 +1966,24 @@ export class ScorpState {
             return { id: orig.id, authorId: orig.authorId,
               authorName: oa ? oa.name : (orig.authorName || 'Conta removida'),
               authorHandle: oa ? oa.username : (orig.authorHandle || ''),
+              kind: orig.kind || (orig.imageUrl ? 'image' : 'text'),
               imageUrl: orig.imageUrl || null,
-              text: String(orig.text || '').slice(0, 200) }; })() };
+              text: String(orig.text ||
+                this.roomLastMessageText(orig)).slice(0, 200) }; })() };
           if (msg.replyTo === undefined)
             return send(400, { error: 'A mensagem respondida não existe mais nesta conversa.' });
           room.nextSeq++;
           msgs.push(msg);
-          room.lastMessage = { text: (imageUrl
-              ? (text ? 'Foto · ' + text : 'Foto') : text).slice(0, 200),
+          room.lastMessage = {
+            text: this.roomLastMessageText(msg).slice(0, 200),
             at: msg.at, authorName: me.name };
           room.updatedAt = msg.at;
           await this.saveRoomMsgs(room.id);
           await this.saveRooms();
+          // meta.roomId do upload mora na chave db: persiste ja.
+          if (imageUrl || attachment) await this.save({ bump: false });
           this.emitRooms('message', room.id);
-          return send(201, { message: this.roomMessageOut(msg, me) });
+          return send(201, { message: this.roomMessageOut(msg, me, room) });
         }
         if (sub === 'messages' && !mid && req.method === 'GET') {
           if (!isMember)
@@ -1628,7 +2011,7 @@ export class ScorpState {
             const start = msgs.some(m => m.id === after) ? i + 1 : (i < 0 ? msgs.length : i);
             slice = msgs.slice(start, start + limit);
           } else slice = msgs.slice(-limit);
-          return send(200, { messages: slice.map(m => this.roomMessageOut(m, me)) });
+          return send(200, { messages: slice.map(m => this.roomMessageOut(m, me, room)) });
         }
         if (sub === 'messages' && mid && !roomM[4] && req.method === 'DELETE') {
           if (!isMember)
@@ -1641,10 +2024,16 @@ export class ScorpState {
             return send(403, { error: 'Só o autor, o dono, admins e moderadores apagam a mensagem.' });
           if (room.pinnedMessage && room.pinnedMessage.id === mid)
             room.pinnedMessage = null;
-          this.roomMsgs.set(room.id, msgs.filter(m => m.id !== mid));
-          if (msg.imageUrl) {
+          const remaining = msgs.filter(m => m.id !== mid);
+          this.roomMsgs.set(room.id, remaining);
+          // v16: apaga imagem/anexo junto, salvo se outra mensagem
+          // da sala ainda usa o mesmo upload.
+          for (const url of [msg.imageUrl, msg.attachment?.url]) {
+            if (!url) continue;
+            if (remaining.some(m => m.imageUrl === url ||
+                m.attachment?.url === url)) continue;
             const im = /^\/api\/uploads\/([a-f0-9]{20})$/
-              .exec(String(msg.imageUrl));
+              .exec(String(url));
             const meta = im && db.uploads ? db.uploads[im[1]] : null;
             if (meta) {
               const keys = Array.from({ length: meta.parts || 0 },
@@ -1657,8 +2046,9 @@ export class ScorpState {
           }
           const kept = await this.saveRoomMsgs(room.id);
           const last = kept[kept.length - 1];
-          room.lastMessage = last ? { text: last.text.slice(0, 200),
-            at: last.at, authorName: last.authorName || '' } : null;
+          room.lastMessage = last
+            ? { text: this.roomLastMessageText(last).slice(0, 200),
+                at: last.at, authorName: last.authorName || '' } : null;
           room.updatedAt = new Date().toISOString();
           await this.saveRooms();
           this.emitRooms('message-deleted', room.id);
@@ -1685,7 +2075,83 @@ export class ScorpState {
           if (!had) (msg.reactions[emoji] = msg.reactions[emoji] || []).push(me.id);
           await this.saveRoomMsgs(room.id);
           this.emitRooms('reaction', room.id);
-          return send(200, { message: this.roomMessageOut(msg, me) });
+          return send(200, { message: this.roomMessageOut(msg, me, room) });
+        }
+        // v16: votar / adicionar opcao / marcar item. Membro qualquer
+        // interage (inclusive assinante de canal, que nao publica).
+        if (sub === 'messages' && mid &&
+            ['vote', 'options', 'check'].includes(roomM[4]) &&
+            req.method === 'POST') {
+          if (!isMember)
+            return send(403, { error: 'Entre no grupo ou canal para participar.' });
+          const rlKey = 'room-interact:' + me.id;
+          if (this.rateCheck(rlKey, 120, 60 * 1000))
+            return send(429, { error: 'Muitas interações seguidas. Espere um pouco.' });
+          this.rateRecord(rlKey, 60 * 1000);
+          const msgs = await this.loadRoomMsgs(room.id);
+          const msg = msgs.find(m => m.id === mid);
+          if (!msg) return send(404, { error: 'Mensagem não encontrada.' });
+          if (roomM[4] === 'check') {
+            if (!msg.checklist)
+              return send(400, { error: 'Essa mensagem não é uma lista.' });
+            const item = (msg.checklist.items || [])
+              .find(i => i.id === String(body.itemId || ''));
+            if (!item)
+              return send(404, { error: 'Item não encontrado nesta lista.' });
+            if (!item.doneBy) {
+              item.doneBy = me.id;
+              item.doneAt = new Date().toISOString();
+            } else if (item.doneBy === me.id ||
+                ['owner', 'admin', 'moderator'].includes(role)) {
+              item.doneBy = null; item.doneAt = null;
+            } else {
+              return send(403, { error: 'Só quem marcou o item, o dono, admins e moderadores desmarcam.' });
+            }
+            await this.saveRoomMsgs(room.id);
+            this.emitRooms('checklist', room.id);
+            return send(200, { message: this.roomMessageOut(msg, me, room) });
+          }
+          if (!msg.poll)
+            return send(400, { error: 'Essa mensagem não é uma enquete.' });
+          const poll = msg.poll;
+          if (poll.closesAt && Date.parse(poll.closesAt) <= Date.now())
+            return send(403, { error: 'Essa enquete já encerrou.' });
+          if (roomM[4] === 'options') {
+            if (!poll.allowAdd)
+              return send(403, { error: 'Essa enquete não aceita novas opções.' });
+            const textOpt = String(body.text || '').trim();
+            if (!textOpt || textOpt.length > 100)
+              return send(400, { error: 'Opção da enquete: de 1 a 100 caracteres.' });
+            if ((poll.options || []).length >= 12)
+              return send(400, { error: 'Enquete já tem o máximo de 12 opções.' });
+            if (poll.options.some(o =>
+                o.text.toLowerCase() === textOpt.toLowerCase()))
+              return send(400, { error: 'Essa opção já existe na enquete.' });
+            poll.options.push({ id: 'opt_' + randomHex(4), text: textOpt,
+              votes: [], addedBy: me.id });
+            await this.saveRoomMsgs(room.id);
+            this.emitRooms('poll-option', room.id);
+            return send(200, { message: this.roomMessageOut(msg, me, room) });
+          }
+          // vote
+          if (!Array.isArray(body.optionIds) || !body.optionIds.length)
+            return send(400, { error: 'Escolha pelo menos uma opção da enquete.' });
+          const optionIds = [...new Set(body.optionIds.map(String))];
+          if (!poll.multiple && optionIds.length !== 1)
+            return send(400, { error: 'Essa enquete aceita só uma opção por pessoa.' });
+          if (optionIds.some(id => !poll.options.some(o => o.id === id)))
+            return send(400, { error: 'Opção da enquete não encontrada.' });
+          const already = poll.options.some(o =>
+            (o.votes || []).includes(me.id));
+          if (already && poll.allowChange === false)
+            return send(403, { error: 'Você já votou e essa enquete não permite trocar o voto.' });
+          for (const o of poll.options)
+            o.votes = (o.votes || []).filter(id => id !== me.id);
+          for (const o of poll.options)
+            if (optionIds.includes(o.id)) o.votes.push(me.id);
+          await this.saveRoomMsgs(room.id);
+          this.emitRooms('poll-vote', room.id);
+          return send(200, { message: this.roomMessageOut(msg, me, room) });
         }
         return send(405, { error: 'Método não suportado nesta rota.' });
       }

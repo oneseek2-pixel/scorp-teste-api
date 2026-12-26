@@ -39,7 +39,7 @@ const j = async (method, p, body, token) => {
 };
 
 const h = await j('GET', '/api/health');
-ok('health version=15', h.data.version === 15, JSON.stringify(h.data));
+ok('health version=16', h.data.version === 16, JSON.stringify(h.data));
 
 const regA = await j('POST', '/api/auth/register',
   { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1' });
@@ -516,8 +516,20 @@ const pin2 = await j('POST', `/api/rooms/${privId}/pin`,
   { messageId: pm2.data.message.id }, tokB);
 ok('v15: moderador fixa (substitui a anterior)',
   pin2.status === 200 && pin2.data.pinnedMessage.id === pm2.data.message.id);
-ok('v15: moderador editar sala -> 403',
-  (await j('PATCH', '/api/rooms/' + privId, { name: 'Hack' }, tokB)).status === 403);
+// v16: moderador edita nome/desc/foto, mas nao visibilidade/handle
+const modEdit = await j('PATCH', '/api/rooms/' + privId,
+  { name: 'Clube do Moderador', description: 'desc do mod' }, tokB);
+ok('v16: moderador edita nome e descrição', modEdit.status === 200 &&
+  modEdit.data.room.name === 'Clube do Moderador' &&
+  modEdit.data.room.description === 'desc do mod');
+ok('v16: moderador mudar visibilidade -> 403',
+  (await j('PATCH', '/api/rooms/' + privId, { visibility: 'public' }, tokB)).status === 403);
+ok('v16: moderador mudar handle -> 403 (sem aplicar nome junto)',
+  (await j('PATCH', '/api/rooms/' + privId,
+    { name: 'Não Aplica', handle: 'clube_mod' }, tokB)).status === 403 &&
+  (await j('GET', '/api/rooms/' + privId, undefined, tokA)).data.room.name === 'Clube do Moderador');
+await j('PATCH', '/api/rooms/' + privId,
+  { name: 'Clube Privado V15', description: '' }, tokA);
 ok('v15: moderador mudar cargo -> 403',
   (await j('PATCH', `/api/rooms/${privId}/members/${idB}/role`, { role: 'admin' }, tokB)).status === 403);
 const pm3 = await j('POST', `/api/rooms/${privId}/messages`, { text: 'apaga eu' }, tokA);
@@ -630,6 +642,430 @@ const chList = await j('GET', '/api/rooms?q=Canal%20V15', undefined, tokE);
 ok('v15: lista traz pinnedMessage e inviteCode null p/ nao-dono',
   chList.data.rooms[0]?.pinnedMessage?.id === chMsg.data.message.id &&
   chList.data.rooms[0]?.inviteCode === null);
+
+
+// ---- v16: apelido, moderador, mensagens ricas, interações, figurinha ----
+const g16 = await j('POST', '/api/rooms',
+  { kind: 'group', name: 'Sala V16', visibility: 'public' }, tokA);
+const g16id = g16.data.room.id;
+await j('POST', `/api/rooms/${g16id}/join`, {}, tokB);
+await j('POST', `/api/rooms/${g16id}/join`, {}, tokC);
+await j('PATCH', `/api/rooms/${g16id}/members/${idB}/role`,
+  { role: 'moderator' }, tokA);
+const lastText = async (roomId, token = tokA) =>
+  (await j('GET', '/api/rooms/' + roomId, undefined, token))
+    .data.room.lastMessage?.text;
+
+// apelido (mensagem antiga ganha apelido/cargo atuais)
+const mAntesNick = await j('POST', `/api/rooms/${g16id}/messages`,
+  { text: 'antes do apelido' }, tokC);
+ok('v16: sem apelido, authorNickname null e authorRole member',
+  mAntesNick.data.message.authorNickname === null &&
+  mAntesNick.data.message.authorRole === 'member' &&
+  mAntesNick.data.message.kind === 'text');
+const nick1 = await j('PATCH', `/api/rooms/${g16id}/members/${idC}/nickname`,
+  { nickname: '  Cidinha  ' }, tokB);
+ok('v16: moderador põe apelido (trim)', nick1.status === 200 &&
+  nick1.data.member.nickname === 'Cidinha' &&
+  nick1.data.member.handle === 'cida_sala', JSON.stringify(nick1.data));
+const detNick = await j('GET', '/api/rooms/' + g16id, undefined, tokA);
+ok('v16: apelido na lista de membros + busca por apelido',
+  detNick.data.members.find(m => m.id === idC)?.nickname === 'Cidinha' &&
+  (await j('GET', `/api/rooms/${g16id}?membersQ=cidinha`, undefined, tokA))
+    .data.members.length === 1);
+const msgsNick = await j('GET', `/api/rooms/${g16id}/messages`, undefined, tokA);
+const antigaNick = msgsNick.data.messages.find(m => m.id === mAntesNick.data.message.id);
+ok('v16: mensagem antiga mostra apelido/cargo atuais',
+  antigaNick.authorNickname === 'Cidinha' && antigaNick.authorRole === 'member');
+ok('v16: membro comum mudar apelido -> 403',
+  (await j('PATCH', `/api/rooms/${g16id}/members/${idB}/nickname`,
+    { nickname: 'Betão' }, tokC)).status === 403);
+ok('v16: apelido no dono -> 403',
+  (await j('PATCH', `/api/rooms/${g16id}/members/${idA}/nickname`,
+    { nickname: 'Chefa' }, tokB)).status === 403);
+ok('v16: apelido >32 -> 400',
+  (await j('PATCH', `/api/rooms/${g16id}/members/${idC}/nickname`,
+    { nickname: 'x'.repeat(33) }, tokA)).status === 400);
+ok('v16: apelido de não-membro da sala -> 404',
+  (await j('PATCH', `/api/rooms/${g16id}/members/${idD}/nickname`,
+    { nickname: 'Davi' }, tokA)).status === 404);
+ok('v16: não-membro mudar apelido em público -> 403',
+  (await j('PATCH', `/api/rooms/${g16id}/members/${idC}/nickname`,
+    { nickname: 'X' }, tokD)).status === 403);
+ok('v16: não-membro mudar apelido em privado -> 404',
+  (await j('PATCH', `/api/rooms/${privId}/members/${idA}/nickname`,
+    { nickname: 'X' }, tokD)).status === 404);
+const nickOff = await j('PATCH', `/api/rooms/${g16id}/members/${idC}/nickname`,
+  { nickname: '' }, tokA);
+ok('v16: apelido vazio remove', nickOff.status === 200 &&
+  nickOff.data.member.nickname === null);
+await j('PATCH', `/api/rooms/${g16id}/members/${idC}/nickname`,
+  { nickname: 'Cidinha' }, tokA);
+const nickNull = await j('PATCH', `/api/rooms/${g16id}/members/${idC}/nickname`,
+  { nickname: null }, tokB);
+ok('v16: apelido null remove', nickNull.status === 200 &&
+  nickNull.data.member.nickname === null);
+await j('PATCH', `/api/rooms/${g16id}/members/${idC}/nickname`,
+  { nickname: 'Cidinha' }, tokA);
+
+// moderador troca foto da sala
+const fotoMod = await upRaw(png1x1, 'image/png', tokB);
+const modFoto = await j('PATCH', '/api/rooms/' + g16id,
+  { photoUrl: fotoMod.data.url }, tokB);
+ok('v16: moderador troca foto da sala', modFoto.status === 200 &&
+  modFoto.data.room.photoUrl === fotoMod.data.url);
+
+// arquivo / áudio / vídeo
+const upFile = await chatUp(tokA, 'application/pdf', 4096);
+const mFile = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'file', attachmentUrl: upFile.data.url,
+    attachmentName: 'relatorio.pdf', text: 'segue o relatório' }, tokA);
+ok('v16: mensagem de arquivo c/ legenda',
+  mFile.status === 201 && mFile.data.message.kind === 'file' &&
+  mFile.data.message.attachment.name === 'relatorio.pdf' &&
+  mFile.data.message.attachment.size === 4096 &&
+  mFile.data.message.attachment.mime === 'application/pdf' &&
+  mFile.data.message.text === 'segue o relatório', JSON.stringify(mFile.data));
+ok('v16: lastMessage arquivo', (await lastText(g16id)) === 'Arquivo · relatorio.pdf');
+ok('v16: membro lê anexo da sala', (await getUp(upFile.data.url, tokB)) === 200);
+const upExe = await chatUp(tokA, 'application/octet-stream', 100);
+ok('v16: executável por nome -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'file', attachmentUrl: upExe.data.url, attachmentName: 'virus.exe' },
+    tokA)).status === 400);
+const upExeMime = await chatUp(tokA, 'application/x-msdownload', 100);
+ok('v16: executável por mime -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'file', attachmentUrl: upExeMime.data.url, attachmentName: 'x.bin' },
+    tokA)).status === 400);
+ok('v16: anexo inexistente -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'file', attachmentUrl: '/api/uploads/00000000000000000000' },
+    tokA)).status === 400);
+// tetos: meta.size sintético (é a fonte do teto) p/ não subir MBs no teste
+const fakeSize = (url, size) => {
+  api.db.uploads[url.split('/').pop()].size = size;
+};
+const upFileBig = await chatUp(tokA, 'application/pdf', 100);
+fakeSize(upFileBig.data.url, 10_000_001);
+ok('v16: arquivo >10MB -> 413',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'file', attachmentUrl: upFileBig.data.url, attachmentName: 'g.pdf' },
+    tokA)).status === 413);
+const upAudio = await chatUp(tokB, 'audio/ogg', 2048);
+const mAudio = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'audio', attachmentUrl: upAudio.data.url,
+    attachmentName: 'audio.ogg', durationSec: 12.5 }, tokB);
+ok('v16: mensagem de áudio c/ duração', mAudio.status === 201 &&
+  mAudio.data.message.kind === 'audio' &&
+  mAudio.data.message.attachment.durationSec === 12.5 &&
+  mAudio.data.message.authorRole === 'moderator');
+ok('v16: lastMessage áudio', (await lastText(g16id)) === 'Áudio');
+const upAudioBig = await chatUp(tokB, 'audio/ogg', 100);
+fakeSize(upAudioBig.data.url, 5_000_001);
+ok('v16: áudio >5MB -> 413',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'audio', attachmentUrl: upAudioBig.data.url }, tokB)).status === 413);
+const upNaoAudio = await chatUp(tokB, 'text/plain', 100);
+ok('v16: áudio com mime errado -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'audio', attachmentUrl: upNaoAudio.data.url }, tokB)).status === 400);
+const upVideo = await chatUp(tokA, 'video/mp4', 8192);
+const mVideo = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'video', attachmentUrl: upVideo.data.url,
+    attachmentName: 'clipe.mp4', durationSec: 30 }, tokA);
+ok('v16: mensagem de vídeo', mVideo.status === 201 &&
+  mVideo.data.message.kind === 'video' &&
+  mVideo.data.message.attachment.mime === 'video/mp4');
+ok('v16: lastMessage vídeo', (await lastText(g16id)) === 'Vídeo');
+const upVideoBig = await chatUp(tokA, 'video/mp4', 100);
+fakeSize(upVideoBig.data.url, 15_000_001);
+ok('v16: vídeo >15MB -> 413',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'video', attachmentUrl: upVideoBig.data.url }, tokA)).status === 413);
+ok('v16: durationSec fora da faixa -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'video', attachmentUrl: upVideo.data.url, durationSec: 3601 },
+    tokA)).status === 400);
+// anexo em sala privada: não-membro não lê
+const upPrivFile = await chatUp(tokA, 'application/pdf', 512);
+await j('POST', `/api/rooms/${privId}/messages`,
+  { kind: 'file', attachmentUrl: upPrivFile.data.url, attachmentName: 'segredo.pdf' },
+  tokA);
+ok('v16: anexo privado sem acesso -> 404',
+  (await getUp(upPrivFile.data.url, tokD)) === 404);
+ok('v16: dono lê anexo privado', (await getUp(upPrivFile.data.url, tokA)) === 200);
+ok('v16: anexo de outra sala -> 403',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'file', attachmentUrl: upPrivFile.data.url, attachmentName: 'segredo.pdf' },
+    tokA)).status === 403);
+// apagar mensagem de arquivo apaga o upload
+const upDel = await chatUp(tokA, 'application/pdf', 256);
+const mDelFile = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'file', attachmentUrl: upDel.data.url, attachmentName: 'apagar.pdf' }, tokA);
+await j('DELETE', `/api/rooms/${g16id}/messages/${mDelFile.data.message.id}`,
+  undefined, tokA);
+ok('v16: apagar mensagem apaga anexo -> 404',
+  (await getUp(upDel.data.url, tokA)) === 404);
+
+// localização
+const mLoc = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'location', location: { lat: -3.7319, lng: -38.5267, accuracy: 12 } },
+  tokB);
+ok('v16: mensagem de localização sem texto', mLoc.status === 201 &&
+  mLoc.data.message.kind === 'location' &&
+  mLoc.data.message.location.lat === -3.7319 &&
+  mLoc.data.message.location.accuracy === 12);
+ok('v16: lastMessage localização', (await lastText(g16id)) === 'Localização');
+ok('v16: latitude fora da faixa -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'location', location: { lat: 91, lng: 0 } }, tokB)).status === 400);
+ok('v16: kind inválido -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'holograma', text: 'oi' }, tokA)).status === 400);
+ok('v16: não-membro postar rica em público -> 403',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'location', location: { lat: 0, lng: 0 } }, tokD)).status === 403);
+
+// enquete: quiz, showVoters, troca de voto
+const mPoll = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'poll', poll: { question: 'Qual a capital do Ceará?',
+      description: 'quiz rápido', options: ['Recife', 'Fortaleza', 'Natal'],
+      showVoters: true, correctIndexes: [1], durationMin: 60 } }, tokA);
+ok('v16: enquete criada c/ closesAt', mPoll.status === 201 &&
+  mPoll.data.message.kind === 'poll' &&
+  mPoll.data.message.poll.options.length === 3 &&
+  !!mPoll.data.message.poll.closesAt &&
+  mPoll.data.message.poll.totalVotes === 0 &&
+  mPoll.data.message.poll.myVotes.length === 0,
+  JSON.stringify(mPoll.data));
+ok('v16: lastMessage enquete',
+  (await lastText(g16id)) === 'Enquete · Qual a capital do Ceará?');
+const pollId = mPoll.data.message.id;
+const optIds = mPoll.data.message.poll.options.map(o => o.id);
+const pollAntes = (await j('GET', `/api/rooms/${g16id}/messages`, undefined, tokB))
+  .data.messages.find(m => m.id === pollId);
+ok('v16: gabarito escondido antes de votar',
+  pollAntes.poll.correctIndexes === null);
+const voto1 = await j('POST', `/api/rooms/${g16id}/messages/${pollId}/vote`,
+  { optionIds: [optIds[0]] }, tokB);
+ok('v16: voto conta e revela gabarito p/ quem votou',
+  voto1.status === 200 && voto1.data.message.poll.totalVotes === 1 &&
+  voto1.data.message.poll.myVotes[0] === optIds[0] &&
+  JSON.stringify(voto1.data.message.poll.correctIndexes) === '[1]' &&
+  voto1.data.message.poll.options[0].voters[0].handle === 'beto_sala');
+const votoTroca = await j('POST', `/api/rooms/${g16id}/messages/${pollId}/vote`,
+  { optionIds: [optIds[1]] }, tokB);
+ok('v16: troca de voto substitui (allowChange padrão)',
+  votoTroca.status === 200 && votoTroca.data.message.poll.totalVotes === 1 &&
+  votoTroca.data.message.poll.options[0].votes === 0 &&
+  votoTroca.data.message.poll.options[1].votes === 1);
+ok('v16: enquete simples com 2 opções -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages/${pollId}/vote`,
+    { optionIds: [optIds[0], optIds[1]] }, tokC)).status === 400);
+ok('v16: votar opção inexistente -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages/${pollId}/vote`,
+    { optionIds: ['opt_nada'] }, tokC)).status === 400);
+ok('v16: não-membro votar em público -> 403',
+  (await j('POST', `/api/rooms/${g16id}/messages/${pollId}/vote`,
+    { optionIds: [optIds[1]] }, tokD)).status === 403);
+ok('v16: adicionar opção sem allowAdd -> 403',
+  (await j('POST', `/api/rooms/${g16id}/messages/${pollId}/options`,
+    { text: 'João Pessoa' }, tokB)).status === 403);
+// enquete múltipla + allowAdd
+const mPollMulti = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'poll', poll: { question: 'O que levar?',
+      options: ['Água', 'Lanche'], multiple: true, allowAdd: true } }, tokA);
+const pollMultiId = mPollMulti.data.message.id;
+const multiIds = mPollMulti.data.message.poll.options.map(o => o.id);
+const votoMulti = await j('POST',
+  `/api/rooms/${g16id}/messages/${pollMultiId}/vote`,
+  { optionIds: multiIds }, tokC);
+ok('v16: voto múltiplo aceita 2 opções', votoMulti.status === 200 &&
+  votoMulti.data.message.poll.myVotes.length === 2 &&
+  votoMulti.data.message.poll.totalVotes === 2 &&
+  votoMulti.data.message.poll.voterCount === 1);
+ok('v16: showVoters false não expõe voters',
+  !('voters' in votoMulti.data.message.poll.options[0]));
+const addOpt = await j('POST',
+  `/api/rooms/${g16id}/messages/${pollMultiId}/options`,
+  { text: 'Protetor solar' }, tokB);
+ok('v16: allowAdd adiciona opção', addOpt.status === 200 &&
+  addOpt.data.message.poll.options.length === 3);
+ok('v16: opção duplicada -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages/${pollMultiId}/options`,
+    { text: 'água' }, tokB)).status === 400);
+// allowChange false + enquete fechada
+const mPollTrava = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'poll', poll: { question: 'Sim ou não?', options: ['Sim', 'Não'],
+      allowChange: false } }, tokA);
+const travaIds = mPollTrava.data.message.poll.options.map(o => o.id);
+await j('POST', `/api/rooms/${g16id}/messages/${mPollTrava.data.message.id}/vote`,
+  { optionIds: [travaIds[0]] }, tokB);
+ok('v16: allowChange=false, segundo voto -> 403',
+  (await j('POST', `/api/rooms/${g16id}/messages/${mPollTrava.data.message.id}/vote`,
+    { optionIds: [travaIds[1]] }, tokB)).status === 403);
+const mPollFechada = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'poll', poll: { question: 'Já era?', options: ['Era', 'Não era'],
+      correctIndexes: [0], durationMin: 60 } }, tokA);
+api.roomMsgs.get(g16id).find(m => m.id === mPollFechada.data.message.id)
+  .poll.closesAt = new Date(Date.now() - 1000).toISOString();
+const fechadaIds = mPollFechada.data.message.poll.options.map(o => o.id);
+ok('v16: votar em enquete encerrada -> 403',
+  (await j('POST', `/api/rooms/${g16id}/messages/${mPollFechada.data.message.id}/vote`,
+    { optionIds: [fechadaIds[0]] }, tokB)).status === 403);
+const fechadaOut = (await j('GET', `/api/rooms/${g16id}/messages`, undefined, tokB))
+  .data.messages.find(m => m.id === mPollFechada.data.message.id);
+ok('v16: encerrada revela gabarito mesmo sem votar',
+  fechadaOut.poll.closed === true &&
+  JSON.stringify(fechadaOut.poll.correctIndexes) === '[0]');
+ok('v16: enquete com 1 opção -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'poll', poll: { question: 'Q?', options: ['Só uma'] } }, tokA)).status === 400);
+ok('v16: enquete com opção repetida -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'poll', poll: { question: 'Q?', options: ['A', 'a'] } }, tokA)).status === 400);
+ok('v16: votar em mensagem que não é enquete -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages/${mAntesNick.data.message.id}/vote`,
+    { optionIds: ['x'] }, tokB)).status === 400);
+// enquete em privado: não-membro 404
+const mPollPriv = await j('POST', `/api/rooms/${privId}/messages`,
+  { kind: 'poll', poll: { question: 'Segredo?', options: ['Sim', 'Não'] } }, tokA);
+ok('v16: não-membro votar em privado -> 404',
+  (await j('POST',
+    `/api/rooms/${privId}/messages/${mPollPriv.data.message.id}/vote`,
+    { optionIds: [mPollPriv.data.message.poll.options[0].id] }, tokD)).status === 404);
+// assinante de canal vota/marca sem publicar (chId: D é member)
+const mPollCanal = await j('POST', `/api/rooms/${chId}/messages`,
+  { kind: 'poll', poll: { question: 'Próximo aviso?', options: ['Hoje', 'Amanhã'] } },
+  tokA);
+ok('v16: dono publica enquete no canal', mPollCanal.status === 201);
+ok('v16: assinante de canal vota',
+  (await j('POST', `/api/rooms/${chId}/messages/${mPollCanal.data.message.id}/vote`,
+    { optionIds: [mPollCanal.data.message.poll.options[0].id] }, tokD)).status === 200);
+
+// checklist
+const mCheck = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'checklist', checklist: { title: 'Compras da festa',
+      items: ['Refrigerante', 'Gelo', 'Carvão'] } }, tokA);
+ok('v16: checklist criada', mCheck.status === 201 &&
+  mCheck.data.message.kind === 'checklist' &&
+  mCheck.data.message.checklist.items.length === 3 &&
+  mCheck.data.message.checklist.items[0].doneBy === null);
+ok('v16: lastMessage lista', (await lastText(g16id)) === 'Lista · Compras da festa');
+const checkId = mCheck.data.message.id;
+const itemIds = mCheck.data.message.checklist.items.map(i => i.id);
+const marca = await j('POST', `/api/rooms/${g16id}/messages/${checkId}/check`,
+  { itemId: itemIds[0] }, tokB);
+ok('v16: marcar item guarda quem e quando',
+  marca.status === 200 &&
+  marca.data.message.checklist.items[0].doneBy === idB &&
+  marca.data.message.checklist.items[0].doneByName === 'Beto Sala' &&
+  !!marca.data.message.checklist.items[0].doneAt);
+ok('v16: outro membro comum desmarcar -> 403',
+  (await j('POST', `/api/rooms/${g16id}/messages/${checkId}/check`,
+    { itemId: itemIds[0] }, tokC)).status === 403);
+const desmarcaDono = await j('POST', `/api/rooms/${g16id}/messages/${checkId}/check`,
+  { itemId: itemIds[0] }, tokA);
+ok('v16: dono desmarca item alheio', desmarcaDono.status === 200 &&
+  desmarcaDono.data.message.checklist.items[0].doneBy === null &&
+  desmarcaDono.data.message.checklist.items[0].doneByName === null);
+await j('POST', `/api/rooms/${g16id}/messages/${checkId}/check`,
+  { itemId: itemIds[1] }, tokC);
+const desmarcaProprio = await j('POST',
+  `/api/rooms/${g16id}/messages/${checkId}/check`,
+  { itemId: itemIds[1] }, tokC);
+ok('v16: quem marcou desmarca o próprio', desmarcaProprio.status === 200 &&
+  desmarcaProprio.data.message.checklist.items[1].doneBy === null);
+ok('v16: item inexistente -> 404',
+  (await j('POST', `/api/rooms/${g16id}/messages/${checkId}/check`,
+    { itemId: 'item_nada' }, tokB)).status === 404);
+ok('v16: não-membro marcar em público -> 403',
+  (await j('POST', `/api/rooms/${g16id}/messages/${checkId}/check`,
+    { itemId: itemIds[2] }, tokD)).status === 403);
+ok('v16: checklist sem itens -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'checklist', checklist: { title: 'Vazia', items: [] } },
+    tokA)).status === 400);
+
+// figurinha em sala (URL remota, servidor não baixa)
+const mSticker = await j('POST', `/api/rooms/${g16id}/messages`,
+  { kind: 'sticker',
+    stickerUrl: 'https://media.giphy.com/media/abc123/giphy.gif',
+    stickerSource: 'giphy' }, tokB);
+ok('v16: figurinha giphy na sala', mSticker.status === 201 &&
+  mSticker.data.message.kind === 'sticker' &&
+  mSticker.data.message.stickerSource === 'giphy' &&
+  mSticker.data.message.stickerUrl.includes('media.giphy.com'));
+ok('v16: lastMessage figurinha', (await lastText(g16id)) === 'Figurinha');
+ok('v16: figurinha subdomínio flye ok',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'sticker', stickerUrl: 'https://cdn.flye.win/s/1.webp',
+      stickerSource: 'flye' }, tokB)).status === 201);
+ok('v16: figurinha host fora da lista -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'sticker', stickerUrl: 'https://media.giphy.com.evil.com/x.gif',
+      stickerSource: 'giphy' }, tokB)).status === 400);
+ok('v16: figurinha http (sem s) -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'sticker', stickerUrl: 'http://i.giphy.com/x.gif',
+      stickerSource: 'giphy' }, tokB)).status === 400);
+ok('v16: figurinha fonte não combina -> 400',
+  (await j('POST', `/api/rooms/${g16id}/messages`,
+    { kind: 'sticker', stickerUrl: 'https://i.imgflip.com/1.jpg',
+      stickerSource: 'giphy' }, tokB)).status === 400);
+
+// figurinha ao lado do nome (só Premium)
+ok('v16: name-sticker sem Premium -> 403',
+  (await j('PATCH', '/api/me/name-sticker',
+    { url: 'https://i.giphy.com/x.gif', source: 'giphy' }, tokB)).status === 403);
+ok('v16: name-sticker sem login -> 401',
+  (await j('PATCH', '/api/me/name-sticker',
+    { url: 'https://i.giphy.com/x.gif', source: 'giphy' })).status === 401);
+const contaC = api.db.accounts.find(a => a.id === idC);
+contaC.premiumTier = 'premium';
+contaC.premiumExpiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
+ok('v16: name-sticker host inválido com Premium -> 400',
+  (await j('PATCH', '/api/me/name-sticker',
+    { url: 'https://evil.example/x.gif', source: 'giphy' }, tokC)).status === 400);
+const nameSt = await j('PATCH', '/api/me/name-sticker',
+  { url: 'https://cdn.flye.win/nome/cida.webp', source: 'flye' }, tokC);
+ok('v16: Premium salva figurinha do nome', nameSt.status === 200 &&
+  nameSt.data.nameSticker.source === 'flye' &&
+  nameSt.data.nameSticker.url.includes('flye.win'));
+ok('v16: /me expõe nameSticker',
+  (await j('GET', '/api/auth/me', undefined, tokC)).data.user.nameSticker?.source === 'flye');
+ok('v16: by-handle expõe nameSticker',
+  (await j('GET', '/api/users/by-handle/cida_sala', undefined, tokA))
+    .data.user.nameSticker?.source === 'flye');
+const mComStickerNome = await j('POST', `/api/rooms/${g16id}/messages`,
+  { text: 'olha minha figurinha' }, tokC);
+ok('v16: authorNameSticker na mensagem + apelido junto',
+  mComStickerNome.data.message.authorNameSticker?.source === 'flye' &&
+  mComStickerNome.data.message.authorNickname === 'Cidinha');
+ok('v16: nameSticker na lista de membros',
+  (await j('GET', '/api/rooms/' + g16id, undefined, tokA))
+    .data.members.find(m => m.id === idC)?.nameSticker?.source === 'flye');
+contaC.premiumExpiresAt = new Date(Date.now() - 1000).toISOString();
+ok('v16: Premium expirado não expõe nameSticker (me/by-handle/mensagem)',
+  (await j('GET', '/api/auth/me', undefined, tokC)).data.user.nameSticker === null &&
+  (await j('GET', '/api/users/by-handle/cida_sala', undefined, tokA))
+    .data.user.nameSticker === null &&
+  (await j('GET', `/api/rooms/${g16id}/messages`, undefined, tokA))
+    .data.messages.find(m => m.id === mComStickerNome.data.message.id)
+    .authorNameSticker === null);
+contaC.premiumExpiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
+ok('v16: renovou Premium, figurinha guardada volta',
+  (await j('GET', '/api/auth/me', undefined, tokC)).data.user.nameSticker?.source === 'flye');
+const nameStOff = await j('PATCH', '/api/me/name-sticker', { url: null }, tokC);
+ok('v16: url null remove figurinha do nome', nameStOff.status === 200 &&
+  nameStOff.data.nameSticker === null &&
+  (await j('GET', '/api/auth/me', undefined, tokC)).data.user.nameSticker === null);
+await j('PATCH', '/api/me/name-sticker',
+  { url: 'https://api.memestack.ai/s/1.png', source: 'memestack' }, tokC);
+const nameStDel = await j('DELETE', '/api/me/name-sticker', undefined, tokC);
+ok('v16: DELETE remove figurinha do nome', nameStDel.status === 200 &&
+  nameStDel.data.nameSticker === null);
 
 console.log(`\n${pass} passaram, ${fail} falharam`);
 process.exit(fail ? 1 : 0);
