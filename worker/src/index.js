@@ -73,6 +73,52 @@ function nameStickerOut(a) {
   const st = stickerCheck(a.nameSticker.url, a.nameSticker.source);
   return st.ok ? st.value : null;
 }
+// Mesma lista do registro: vale p/ cadastro, troca de @ e PATCH perfil.
+const RESERVED_USERNAMES = ['admin', 'suporte', 'oficial', 'muforce',
+  'scorp', 'oscix', 'italo'];
+const isReservedUsername = (u) =>
+  RESERVED_USERNAMES.includes(String(u || '').toLowerCase());
+// Nascimento: valida 18+ e devolve SO o ano (nunca guardar a data
+// completa). {ok,birthYear} ou {ok:false,status,error}.
+function birthDateCheck(value) {
+  const bm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!bm) return { ok: false, status: 400, error: 'Data de nascimento inválida.' };
+  const by = Number(bm[1]), bmo = Number(bm[2]), bd = Number(bm[3]);
+  const birth = new Date(Date.UTC(by, bmo - 1, bd));
+  if (birth.getUTCFullYear() !== by || birth.getUTCMonth() !== bmo - 1 ||
+      birth.getUTCDate() !== bd)
+    return { ok: false, status: 400, error: 'Data de nascimento inválida.' };
+  const nowD = new Date();
+  let age = nowD.getUTCFullYear() - by;
+  if (nowD.getUTCMonth() < bmo - 1 ||
+      (nowD.getUTCMonth() === bmo - 1 && nowD.getUTCDate() < bd)) age--;
+  if (age < 18)
+    return { ok: false, status: 403, error: 'A Scorp é para maiores de 18 anos.' };
+  if (age > 120)
+    return { ok: false, status: 400, error: 'Data de nascimento inválida.' };
+  return { ok: true, birthYear: by };
+}
+// Space: papel do usuario (host/cohost/speaker/listener) a partir de
+// hostId, participants[{userId,role}] e listas legadas speakerIds/
+// listenerIds. Ao vivo: status 'live' (legado sem status e sem
+// endedAt tambem conta, p/ nao quebrar Space antigo em andamento).
+function spaceRoleOf(sp, userId) {
+  if (!sp || !userId) return null;
+  if (sp.hostId === userId) return 'host';
+  const p = (sp.participants || []).find(x => x && (x.userId === userId || x.id === userId));
+  if (p && ['host', 'cohost', 'speaker', 'listener'].includes(p.role)) return p.role;
+  if ((sp.speakerIds || []).includes(userId)) return 'speaker';
+  if ((sp.cohostIds || []).includes(userId)) return 'cohost';
+  if (p || (sp.listenerIds || []).includes(userId)) return 'listener';
+  return null;
+}
+const spaceIsLive = (sp) => !!sp &&
+  (sp.status === 'live' || (sp.status === undefined && !sp.endedAt));
+const spaceIsEnded = (sp) => !!sp && (sp.status === 'ended' || !!sp.endedAt);
+const spaceIsPrivate = (sp) => !!sp &&
+  (sp.visibility === 'private' || sp.isPrivate === true || sp.private === true);
+const spaceCanSpeak = (sp, userId) =>
+  ['host', 'cohost', 'speaker'].includes(spaceRoleOf(sp, userId));
 
 const emptyState = () => ({
   currentUserId: '', users: [], followingIds: [], followEdges: {},
@@ -81,7 +127,8 @@ const emptyState = () => ({
   deletedListIds: [], deletedMessageIds: [], clearedConversations: {},
   posts: [], eliminatedPosts: [], notifications: [], conversations: [],
   spaces: [], communities: [], lists: [], trends: [], bookmarkFolders: [],
-  drafts: [], scheduledPosts: [], recentSearches: [], settings: {},
+  drafts: [], scheduledPosts: [], supportTickets: [], lgpdRequests: [],
+  reports: [], recentSearches: [], settings: {},
   creatorSubscriptions: [], creatorTips: [], creatorPayouts: [],
   userPreferences: {}, liveStudio: {},
 });
@@ -548,7 +595,7 @@ export class ScorpState {
     const st = this.db.state;
     const myId = me ? me.id : '';
     const mine = (arr, fields) => (arr || []).filter(x =>
-      x && fields.some(f => x[f] === myId));
+      x && myId && fields.some(f => x[f] === myId));
     return { ...st,
       users: (st.users || []).map(u => {
         if (!u || u.id === myId) return u;
@@ -559,11 +606,29 @@ export class ScorpState {
       conversations: (st.conversations || []).filter(c =>
         c && Array.isArray(c.participantIds) &&
         c.participantIds.includes(myId)),
+      // Space privado so p/ host/participantes; publico normal.
+      // Sem isso o /api/state vazava titulo/participantes/chat do
+      // privado inteiro p/ qualquer logado (e p/ anonimo).
+      spaces: (st.spaces || []).filter(sp => sp &&
+        (!spaceIsPrivate(sp) || !!spaceRoleOf(sp, myId))),
       notifications: mine(st.notifications, ['recipientId']),
       creatorTips: mine(st.creatorTips, ['creatorId', 'senderId']),
       creatorSubscriptions: mine(st.creatorSubscriptions,
         ['creatorId', 'subscriberId']),
       creatorPayouts: mine(st.creatorPayouts, ['creatorId']),
+      // Colecoes privadas: so do dono (chave sempre presente, mesmo
+      // vazia, p/ o bundle nao trocar por seed). Item legado sem dono
+      // nao sai p/ ninguem ate o sync do aparelho carimbar o dono
+      // (mergeSync). eliminatedPosts nunca sai.
+      drafts: mine(st.drafts, ['userId', 'ownerId', 'authorId']),
+      scheduledPosts: (st.scheduledPosts || []).filter(x => x && myId &&
+        (x.userId === myId || x.ownerId === myId || x.authorId === myId ||
+         (Array.isArray(x.coAuthorIds) && x.coAuthorIds.includes(myId)))),
+      bookmarkFolders: mine(st.bookmarkFolders, ['userId', 'ownerId', 'authorId']),
+      supportTickets: mine(st.supportTickets, ['userId', 'ownerId', 'requesterId']),
+      lgpdRequests: mine(st.lgpdRequests, ['userId', 'ownerId', 'requesterId']),
+      reports: mine(st.reports, ['reporterId', 'userId', 'ownerId']),
+      eliminatedPosts: [],
       userPreferences: (this.db.userPrefs && this.db.userPrefs[myId]) || {},
       settings: (this.db.userSettings && this.db.userSettings[myId]) || {},
       currentUserId: myId };
@@ -617,7 +682,10 @@ export class ScorpState {
           delete safe.verified; delete safe.premiumTier;
           delete safe.premiumExpiresAt; delete safe.isBot;
           delete safe.nameSticker; delete safe.profileRing;
-          map.set(item.id, { ...prev, ...safe });
+          delete safe.birthDate; // data completa nunca fica guardada
+          const mergedUser = { ...prev, ...safe };
+          delete mergedUser.birthDate;
+          map.set(item.id, mergedUser);
           continue;
         }
         if (c === 'posts') {
@@ -679,9 +747,93 @@ export class ScorpState {
           const host = prev ? prev.hostId : clean.hostId;
           if (!prev && host !== myId) continue;
           if (prev && host !== myId) {
+            // Nao-host (padrao conversations): nao sobrescreve
+            // participants/chatMessages/captions/listeners alheios.
+            // So a propria entrada (entrar/sair/mudo/mao levantada,
+            // sem promover o proprio papel: quem entra vira
+            // listener e papel existente fica o do servidor) e a
+            // propria mensagem/legenda nova ou editada. Omitir
+            // item alheio nao apaga nada.
             const next = { ...prev };
-            for (const f of ['participants','chatMessages','captions','listeners'])
-              if (f in clean) next[f] = clean[f];
+            const ownOf = (x) => x && (x.userId === myId ||
+              x.authorId === myId || x.speakerId === myId);
+            // Auto-entrada como listener so em Space publico nao
+            // encerrado: privado/encerrado so quem ja e host/
+            // participante (atualizar a propria entrada e sair
+            // continua valendo). Sem isso o sync furava o privado
+            // e destravava live/audio p/ o invasor.
+            const canSelfJoin = !spaceIsPrivate(prev) && !spaceIsEnded(prev);
+            // Identidade da propria entrada/mensagem e do logado,
+            // nunca do body (id/authorName/authorHandle/speakerId
+            // alheios nao entram).
+            const forceIdentity = (x) => {
+              const out = { ...x, userId: myId, authorId: myId,
+                speakerId: myId, authorName: me.name,
+                authorHandle: me.username };
+              if ('id' in x) out.id = x.id;
+              if ('name' in x) out.name = me.name;
+              if ('username' in x) out.username = me.username;
+              if ('handle' in x) out.handle = me.username;
+              return out;
+            };
+            if (Array.isArray(clean.participants)) {
+              const parts = [...(prev.participants || [])];
+              const mineAt = parts.findIndex(x => x &&
+                (x.userId === myId || x.id === myId));
+              const myClean = clean.participants.find(x => x &&
+                (x.userId === myId || x.id === myId));
+              if (myClean && mineAt >= 0) {
+                parts[mineAt] = { ...parts[mineAt],
+                  ...forceIdentity(myClean), id: myId,
+                  role: parts[mineAt].role || 'listener' };
+              } else if (myClean && canSelfJoin) {
+                parts.push({ ...forceIdentity(myClean), id: myId,
+                  role: 'listener' });
+                if (typeof next.listenerCount === 'number')
+                  next.listenerCount += 1;
+              } else if (!myClean && mineAt >= 0) {
+                if (typeof next.listenerCount === 'number' &&
+                    parts[mineAt].role === 'listener')
+                  next.listenerCount = Math.max(0, next.listenerCount - 1);
+                parts.splice(mineAt, 1);
+              }
+              next.participants = parts;
+            }
+            for (const f of ['chatMessages', 'captions']) {
+              if (!Array.isArray(clean[f])) continue;
+              // Propria mensagem/legenda so de quem pode falar
+              // (host/cohost/speaker no estado do servidor): listener
+              // nao fura pelo sync a regra do POST /chat.
+              if (!spaceCanSpeak(prev, myId)) continue;
+              const known = new Map((prev[f] || [])
+                .filter(x => x && x.id).map(x => [x.id, x]));
+              for (const m of clean[f]) {
+                if (!m || !m.id) continue;
+                const old = known.get(m.id);
+                if (old) {
+                  if (ownOf(old))
+                    known.set(m.id, { ...old, ...forceIdentity(m) });
+                } else if (ownOf(m)) {
+                  known.set(m.id, forceIdentity(m));
+                }
+              }
+              next[f] = [...known.values()];
+            }
+            if (Array.isArray(clean.listeners)) {
+              const idOf = (x) => typeof x === 'string' ? x
+                : (x && (x.userId || x.id));
+              const prevListeners = [...(prev.listeners || [])];
+              const cleanHasMe = clean.listeners.some(x => idOf(x) === myId);
+              const prevHasMe = prevListeners.some(x => idOf(x) === myId);
+              if (cleanHasMe && !prevHasMe && canSelfJoin) {
+                const myEntry = clean.listeners.find(x => idOf(x) === myId);
+                prevListeners.push(typeof myEntry === 'string' ? myId
+                  : { ...forceIdentity(myEntry), id: myId });
+              } else if (!cleanHasMe && prevHasMe) {
+                next.listeners = prevListeners.filter(x => idOf(x) !== myId);
+              }
+              if (next.listeners === undefined) next.listeners = prevListeners;
+            }
             map.set(item.id, next);
           } else map.set(item.id, { ...prev, ...clean, hostId: host });
           continue;
@@ -702,10 +854,20 @@ export class ScorpState {
         }
         if (['drafts','scheduledPosts','bookmarkFolders','supportTickets',
              'lgpdRequests','reports'].includes(c)) {
-          const owner = prev ? (prev.userId || prev.ownerId)
-            : (clean.userId || clean.ownerId);
-          if (owner && owner !== myId) continue;
-          map.set(item.id, { ...prev, ...clean });
+          // Privado: dono declarado alheio nao entra nem e editado.
+          // Cliente atual nao manda dono em draft/agendado/pasta:
+          // carimba quem sincronizou p/ o stateFor filtrar depois.
+          const fields = c === 'reports'
+            ? ['reporterId', 'userId', 'ownerId']
+            : ['userId', 'ownerId', 'authorId', 'requesterId'];
+          const ownerOf = (x) => x && fields.map(f => x[f]).find(Boolean);
+          const prevOwner = ownerOf(prev), cleanOwner = ownerOf(clean);
+          if ((prevOwner && prevOwner !== myId) ||
+              (cleanOwner && cleanOwner !== myId)) continue;
+          const merged = { ...prev, ...clean };
+          if (!ownerOf(merged))
+            merged[c === 'reports' ? 'reporterId' : 'userId'] = myId;
+          map.set(item.id, merged);
           continue;
         }
         if (['lists','communities'].includes(c)) {
@@ -819,7 +981,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 25, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 26, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -831,7 +993,7 @@ export class ScorpState {
         const u = String(url.searchParams.get('u') || '').replace(/^@/, '').trim();
         if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u))
           return send(200, { available: false, reason: 'formato' });
-        const taken = ['admin','suporte','oficial','muforce','scorp','oscix','italo'].includes(u.toLowerCase()) || db.accounts.some(a => a.username.toLowerCase() === u.toLowerCase());
+        const taken = isReservedUsername(u) || db.accounts.some(a => a.username.toLowerCase() === u.toLowerCase());
         return send(200, { available: !taken, reason: taken ? 'em-uso' : null });
       }
       if (path === '/api/auth/register' && req.method === 'POST') {
@@ -853,28 +1015,14 @@ export class ScorpState {
         /* Nascimento (dono 26/12 00:16): fluxo novo manda birthDate;
            servidor valida 18+ e guarda SO o ano + verificacao, nao
            a data completa. Cliente antigo sem birthDate segue. */
-        if (['admin','suporte','oficial','muforce','scorp','oscix','italo'].includes(username.toLowerCase()))
+        if (isReservedUsername(username))
           return send(409, { error: 'Esse @usuário é reservado.' });
-        let birthYear = null;
         if (!body.birthDate)
           return send(400, { error: 'Informe sua data de nascimento. A Scorp é para maiores de 18 anos.' });
-        if (body.birthDate !== undefined && body.birthDate !== null && body.birthDate !== '') {
-          const bm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(body.birthDate));
-          if (!bm) return send(400, { error: 'Data de nascimento inválida.' });
-          const by = Number(bm[1]), bmo = Number(bm[2]), bd = Number(bm[3]);
-          const birth = new Date(Date.UTC(by, bmo - 1, bd));
-          if (birth.getUTCFullYear() !== by || birth.getUTCMonth() !== bmo - 1 || birth.getUTCDate() !== bd)
-            return send(400, { error: 'Data de nascimento inválida.' });
-          const nowD = new Date();
-          let age = nowD.getUTCFullYear() - by;
-          if (nowD.getUTCMonth() < bmo - 1 ||
-              (nowD.getUTCMonth() === bmo - 1 && nowD.getUTCDate() < bd)) age--;
-          if (age < 18)
-            return send(403, { error: 'A Scorp é para maiores de 18 anos.' });
-          if (age > 120)
-            return send(400, { error: 'Data de nascimento inválida.' });
-          birthYear = by;
-        }
+        const birthCheck = birthDateCheck(body.birthDate);
+        if (!birthCheck.ok)
+          return send(birthCheck.status, { error: birthCheck.error });
+        const birthYear = birthCheck.birthYear;
         const a = { id: 'u_' + randomHex(8),
           name: String(body.name || username).slice(0, 80), username, email,
           bio: String(body.bio || '').slice(0, 500),
@@ -915,14 +1063,45 @@ export class ScorpState {
       }
       if (path === '/api/auth/profile' && req.method === 'PATCH') {
         if (!me) return send(401, { error: 'Não autenticado.' });
-        const CAPS = { name: 80, bio: 500, avatar: 3_000_000, banner: 3_000_000, location: 120, website: 300, birthDate: 30 };
+        // Valida username/birthDate ANTES de mutar qualquer campo:
+        // @ nao vira reservado (mesma lista do registro; manter o
+        // proprio @ atual, mesmo reservado de conta oficial antiga,
+        // segue permitido) e birthDate so entra se 18+, guardando
+        // so ano + verificacao, nunca a data completa.
+        let nextUsername = null, nextBirthYear = null;
+        if (body.username !== undefined && body.username !== null &&
+            String(body.username).trim() !== '') {
+          nextUsername = String(body.username).replace(/^@/, '').trim();
+          if (!/^[A-Za-z0-9_.-]{3,30}$/.test(nextUsername))
+            return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
+          if (nextUsername.toLowerCase() !== me.username.toLowerCase() &&
+              isReservedUsername(nextUsername))
+            return send(409, { error: 'Esse @usuário é reservado.' });
+          if (db.accounts.some(a => a.id !== me.id &&
+              a.username.toLowerCase() === nextUsername.toLowerCase()))
+            return send(409, { error: 'Usuário indisponível.' });
+        }
+        if (body.birthDate !== undefined && body.birthDate !== null &&
+            body.birthDate !== '') {
+          const bc = birthDateCheck(body.birthDate);
+          if (!bc.ok) return send(bc.status, { error: bc.error });
+          nextBirthYear = bc.birthYear;
+        }
+        const CAPS = { name: 80, bio: 500, avatar: 3_000_000, banner: 3_000_000, location: 120, website: 300 };
         for (const k of Object.keys(CAPS)) if (typeof body[k] === 'string' && body[k].length <= CAPS[k]) me[k] = body[k];
+        if (nextUsername) me.username = nextUsername;
+        if (nextBirthYear !== null) {
+          me.birthYear = nextBirthYear; me.ageVerified = true;
+        }
+        delete me.birthDate;
         this.syncUserIntoState(me); await this.save(); return send(200, { ok: true, user: pubUser(me, me.id) });
       }
       if (path === '/api/auth/username' && req.method === 'PATCH') {
         if (!me) return send(401, { error: 'Não autenticado.' });
         const u = String(body.username || '').replace(/^@/, '').trim();
         if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u)) return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
+        if (u.toLowerCase() !== me.username.toLowerCase() && isReservedUsername(u))
+          return send(409, { error: 'Esse @usuário é reservado.' });
         if (db.accounts.some(a => a.id !== me.id && a.username.toLowerCase() === u.toLowerCase()))
           return send(409, { error: 'Usuário indisponível.' });
         me.username = u; this.syncUserIntoState(me); await this.save(); return send(200, { ok: true });
@@ -1212,17 +1391,33 @@ export class ScorpState {
           this.roomInviteValid(room, url.searchParams.get('invite') || '');
         if (!me || !room || !(this.roomRole(room, me.id) ||
             room.visibility === 'public' || inviteOk))
-          return send(404, { error: 'Arquivo não encontrado.' });
+          return send(404, { error: 'Arquivo não encontrado.' },
+            { 'Cache-Control': 'private, no-store' });
       }
       if (up && db.uploads[up[1]]) {
         // Range de verdade: player do app pede pedaços do vídeo; sem 206
         // ele baixa o arquivo inteiro antes de tocar.
+        // Cache: upload publico tem id aleatorio e conteudo imutavel
+        // -> immutable + ETag (304 no If-None-Match). Upload de sala
+        // (roomId) continua private/no-store, sem ETag publico.
         const f = db.uploads[up[1]];
-        const buf = await this.loadUploadBytes(up[1]);
+        const isRoomUpload = !!f.roomId;
+        const etag = '"' + up[1] + '-' + (f.size || 0) + '"';
         const base = { 'Content-Type': f.type, 'Accept-Ranges': 'bytes',
           'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox',
           'Access-Control-Allow-Origin': corsOrigin(req),
-          'Access-Control-Expose-Headers': 'Content-Range,Accept-Ranges,Content-Length' };
+          'Cache-Control': isRoomUpload
+            ? 'private, no-store'
+            : 'public, max-age=31536000, immutable',
+          ...(isRoomUpload ? {} : { 'ETag': etag }),
+          'Access-Control-Expose-Headers': 'Content-Range,Accept-Ranges,Content-Length,ETag,Cache-Control' };
+        if (!isRoomUpload && (req.method === 'GET' || req.method === 'HEAD')) {
+          const inm = String(req.headers.get('if-none-match') || '')
+            .split(',').map(s => s.trim().replace(/^W\//, ''));
+          if (inm.includes(etag) || inm.includes('*'))
+            return new Response(null, { status: 304, headers: base });
+        }
+        const buf = await this.loadUploadBytes(up[1]);
         const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
         if (m) {
           const start = m[1] === '' ? Math.max(0, buf.length - Number(m[2] || 0)) : Number(m[1]);
@@ -1436,42 +1631,114 @@ export class ScorpState {
       if (path === '/api/call/signal') {
         // Reuniao = videochamada dentro da conversa (WebRTC).
         // Sinalizacao efemera em memoria: presenca/oferta/resposta/ICE.
+        // Acesso: room:<id> so membro da sala; dm:<id> so participante
+        // da conversa. Tipos na whitelist do cliente atual e
+        // rate-limit simples por usuario (POST 120/min p/ rajada de
+        // ICE; GET 180/min, poll do cliente e ~50/min).
         if (!me) return send(401, { error: 'Não autenticado.' });
+        if (req.method !== 'POST' && req.method !== 'GET')
+          return send(405, { error: 'Método não suportado.' });
+        const CALL_TYPES = ['join', 'leave', 'offer', 'answer', 'ice', 'share-post'];
+        const callRoomId = String(req.method === 'POST'
+          ? (body.room || '') : (url.searchParams.get('room') || '')).slice(0, 160);
+        const callMatch = /^(room|dm):(.+)$/.exec(callRoomId);
+        if (!callMatch)
+          return send(400, { error: 'Sala da chamada inválida.' });
+        let allowedIds = null;
+        if (callMatch[1] === 'room') {
+          await this.ensureRooms();
+          const room = this.findRoom(callMatch[2]);
+          if (!room || (room.visibility === 'private' &&
+              !this.roomRole(room, me.id)))
+            return send(404, { error: 'Grupo ou canal não encontrado.' });
+          if (!this.roomRole(room, me.id))
+            return send(403, { error: 'Só membros da sala entram na reunião.' });
+          allowedIds = new Set((room.members || []).map(m => m.id));
+        } else {
+          const conv = (db.state.conversations || [])
+            .find(c => c && c.id === callMatch[2]);
+          if (!conv || !Array.isArray(conv.participantIds) ||
+              !conv.participantIds.includes(me.id))
+            return send(403, { error: 'Só participantes da conversa entram na reunião.' });
+          allowedIds = new Set(conv.participantIds);
+        }
         if (req.method === 'POST') {
-          const roomId = String(body.room || '').slice(0, 120);
-          if (!roomId) return send(400, { error: 'Sala da chamada ausente.' });
+          if (this.rateLimited('call-signal-post:' + me.id, 120, 60 * 1000))
+            return send(429, { error: 'Muitos sinais de chamada seguidos. Espere um pouco.' });
+          const type = String(body.type || '');
+          if (!CALL_TYPES.includes(type))
+            return send(400, { error: 'Tipo de sinal inválido.' });
+          const to = String(body.to || '');
+          if (to && !allowedIds.has(to))
+            return send(403, { error: 'Destinatário fora da conversa.' });
           if (JSON.stringify(body.payload || {}).length > 60000)
             return send(413, { error: 'Sinal grande demais.' });
-          const room = this.callSignals[roomId] =
-            this.callSignals[roomId] || { seq: 0, items: [] };
+          const room = this.callSignals[callRoomId] =
+            this.callSignals[callRoomId] || { seq: 0, items: [] };
           const item = { seq: ++room.seq, from: me.id,
             fromName: me.name || me.username || '',
-            to: String(body.to || ''), type: String(body.type || ''),
-            payload: body.payload || {}, at: Date.now() };
+            to, type, payload: body.payload || {}, at: Date.now() };
           room.items.push(item);
           room.items = room.items.filter(x => Date.now() - x.at < 120000).slice(-200);
           return send(200, { ok: true, seq: item.seq, me: me.id });
         }
-        const roomId = String(url.searchParams.get('room') || '').slice(0, 120);
+        if (this.rateLimited('call-signal-get:' + me.id, 180, 60 * 1000))
+          return send(429, { error: 'Muitas consultas de chamada seguidas. Espere um pouco.' });
         const after = Number(url.searchParams.get('after') || 0);
-        const room = this.callSignals[roomId] || { seq: 0, items: [] };
+        const room = this.callSignals[callRoomId] || { seq: 0, items: [] };
         return send(200, { ok: true, me: me.id, latestSeq: room.seq,
           items: room.items.filter(x => x.seq > after && x.from !== me.id &&
             (!x.to || x.to === me.id)) });
       }
       const spChat = /^\/api\/spaces\/([^/]+)\/chat$/.exec(path);
       if (spChat && req.method === 'POST') {
+        // So host/cohost/speaker de Space existente e ao vivo;
+        // autor forcado = usuario logado (body nao escolhe autor).
         if (!me) return send(401, { error: 'Não autenticado.' });
         const sp = db.state.spaces.find(x => x.id === decodeURIComponent(spChat[1]));
-        if (!sp) return send(404, { error: 'Space não encontrado.' });
+        if (!sp || (db.state.deletedSpaceIds || []).includes(sp.id))
+          return send(404, { error: 'Space não encontrado.' });
+        if (!spaceIsLive(sp))
+          return send(409, { error: 'Space não está ao vivo.' });
+        if (!spaceCanSpeak(sp, me.id))
+          return send(403, { error: 'Só o anfitrião e quem está falando postam no chat do Space.' });
+        // Mesmo teto da mensagem de sala (2000): chat do Space nao
+        // vira deposito de texto gigante via POST.
+        if (String(body.text || '').length > 2000 ||
+            String(body.content || '').length > 2000)
+          return send(400, { error: 'Mensagem: até 2000 caracteres.' });
         sp.chatMessages = sp.chatMessages || [];
-        if (!sp.chatMessages.some(m => m.id === body.id)) sp.chatMessages.push(body);
+        const msgId = typeof body.id === 'string' && body.id
+          ? body.id.slice(0, 120) : 'sc_' + randomHex(8);
+        const existing = sp.chatMessages.find(m => m && m.id === msgId);
+        if (existing) {
+          if ((existing.userId || existing.authorId) !== me.id)
+            return send(409, { error: 'Mensagem já existe com outro autor.' });
+          return send(200, { ok: true });
+        }
+        sp.chatMessages.push({ ...body, id: msgId, userId: me.id,
+          authorId: me.id, speakerId: me.id,
+          authorName: me.name, authorHandle: me.username,
+          createdAt: typeof body.createdAt === 'string' && body.createdAt
+            ? body.createdAt : new Date().toISOString() });
         await this.save(); return send(200, { ok: true });
       }
       const spLive = /^\/api\/spaces\/([^/]+)\/live$/.exec(path);
       if (spLive && req.method === 'GET') {
+        // Cliente atual chama sem Authorization: Space PUBLICO ao
+        // vivo le sem login (participantes/chat publico). Privado
+        // exige login + participante; publico fora do ao vivo
+        // continua exigindo login (gravacao tem rota propria).
         const sp = db.state.spaces.find(x => x.id === decodeURIComponent(spLive[1]));
-        if (!sp) return send(404, { error: 'Space não encontrado.' });
+        if (!sp || (db.state.deletedSpaceIds || []).includes(sp.id))
+          return send(404, { error: 'Space não encontrado.' });
+        if (spaceIsPrivate(sp)) {
+          if (!me) return send(401, { error: 'Não autenticado.' });
+          if (!spaceRoleOf(sp, me.id))
+            return send(403, { error: 'Space privado: só participantes.' });
+        } else if (!me && !spaceIsLive(sp)) {
+          return send(401, { error: 'Não autenticado.' });
+        }
         const since = url.searchParams.get('since');
         const inm = String(req.headers.get('if-none-match') || '')
           .replace(/^W\//, '').replace(/^"|"$/g, '');
@@ -1479,18 +1746,57 @@ export class ScorpState {
           'ETag': '"' + db.updatedAt + '"' };
         if ((since && since === db.updatedAt) || inm === db.updatedAt)
           return send(304, null, liveHeaders);
-        const ids = new Set([sp.hostId, ...(sp.speakerIds || []), ...(sp.listenerIds || [])]);
-        return send(200, { space: sp, updatedAt: db.updatedAt,
-          referencedPosts: [], participantUsers: db.state.users.filter(u => ids.has(u.id)) },
+        const ids = new Set([sp.hostId, ...(sp.speakerIds || []),
+          ...(sp.cohostIds || []), ...(sp.listenerIds || []),
+          ...(sp.participants || []).map(p => p && (p.userId || p.id))]);
+        // Quem nao participa (incl. anonimo no publico ao vivo) so
+        // recebe o Space publico: sem campo de convite/segredo que
+        // o host tenha sincronizado junto. participantUsers sem
+        // email/aniversario de terceiro (igual ao stateFor).
+        let spaceOut = sp;
+        if (!me || !spaceRoleOf(sp, me.id)) {
+          spaceOut = { ...sp };
+          for (const k of Object.keys(spaceOut))
+            if (/invite|password|token|secret/i.test(k)) delete spaceOut[k];
+          if (Array.isArray(spaceOut.participants))
+            spaceOut.participants = spaceOut.participants.map(p => {
+              if (!p || typeof p !== 'object') return p;
+              const copy = { ...p }; delete copy.email; delete copy.birthDate;
+              return copy;
+            });
+        }
+        const myId = me ? me.id : '';
+        return send(200, { space: spaceOut, updatedAt: db.updatedAt,
+          referencedPosts: [],
+          participantUsers: db.state.users.filter(u => ids.has(u.id))
+            .map(u => {
+              if (!u || u.id === myId) return u;
+              const copy = { ...u, email: '', birthDate: '' };
+              delete copy.premiumRedeemedToken;
+              return copy;
+            }) },
           liveHeaders);
       }
       const spAudio = /^\/api\/spaces\/([^/]+)\/audio$/.exec(path);
       if (spAudio) {
         // Áudio do Space: chunks efêmeros em memória (não persistem no banco).
-        const room = this.spaceAudio[spAudio[1]] =
-          this.spaceAudio[spAudio[1]] || { seq: 0, chunks: [] };
+        // POST so host/cohost/speaker de Space existente e ao vivo,
+        // autor forcado = logado. GET exige login e Space existente
+        // (privado: so participante); o proprio audio nao volta.
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (req.method !== 'POST' && req.method !== 'GET')
+          return send(405, { error: 'Método não suportado.' });
+        const spaceId = decodeURIComponent(spAudio[1]);
+        const sp = db.state.spaces.find(x => x.id === spaceId);
+        if (!sp || (db.state.deletedSpaceIds || []).includes(sp.id))
+          return send(404, { error: 'Space não encontrado.' });
+        const room = this.spaceAudio[spaceId] =
+          this.spaceAudio[spaceId] || { seq: 0, chunks: [] };
         if (req.method === 'POST') {
-          if (!me) return send(401, { error: 'Não autenticado.' });
+          if (!spaceIsLive(sp))
+            return send(409, { error: 'Space não está ao vivo.' });
+          if (!spaceCanSpeak(sp, me.id))
+            return send(403, { error: 'Só o anfitrião e quem está falando enviam áudio no Space.' });
           if (String(body.data || '').length > 400000)
             return send(413, { error: 'Chunk de áudio grande demais.' });
           const chunk = { seq: ++room.seq, userId: me.id,
@@ -1498,21 +1804,20 @@ export class ScorpState {
             durationMs: Number(body.durationMs || 0), createdMs: Date.now() };
           room.chunks.push(chunk);
           room.chunks = room.chunks.filter(c => Date.now() - c.createdMs < 30000).slice(-60);
-          // Gravação de verdade: Space existente e gravado (isRecorded
-          // !== false, mesmo padrão do bundle) persiste o chunk.
+          // Gravação de verdade: Space gravado (isRecorded !== false,
+          // mesmo padrão do bundle) persiste o chunk.
           let recording = { stored: false, truncated: false };
-          const spRec = db.state.spaces.find(x => x.id === decodeURIComponent(spAudio[1]));
-          if (spRec && spRec.isRecorded !== false && chunk.data &&
-              !(db.state.deletedSpaceIds || []).includes(spRec.id)) {
-            try { recording = await this.storeRecChunk(spRec.id, chunk); }
+          if (sp.isRecorded !== false && chunk.data) {
+            try { recording = await this.storeRecChunk(sp.id, chunk); }
             catch (e) { console.error('gravação falhou:', e?.message || e); }
           }
           return send(200, { ok: true, seq: room.seq, recording });
         }
+        if (spaceIsPrivate(sp) && !spaceRoleOf(sp, me.id))
+          return send(403, { error: 'Space privado: só participantes.' });
         const after = Number(url.searchParams.get('after') || 0);
-        const exclude = url.searchParams.get('excludeUserId') || '';
         return send(200, { latestSeq: room.seq,
-          chunks: room.chunks.filter(c => c.seq > after && c.userId !== exclude) });
+          chunks: room.chunks.filter(c => c.seq > after && c.userId !== me.id) });
       }
 
       const spRec = /^\/api\/spaces\/([^/]+)\/recording$/.exec(path);
@@ -1531,6 +1836,16 @@ export class ScorpState {
           return send(200, { ok: true });
         }
         if (req.method !== 'GET') return send(405, { error: 'Método não suportado.' });
+        // Gravacao (escolha restritiva sem quebrar o player atual,
+        // que ja manda login e toca Space encerrado): host/
+        // participante ouve sempre; qualquer logado ouve so Space
+        // publico ja encerrado. Ao vivo ou privado: so participante.
+        // Space sumido do estado: 404 (sem provar que era publico
+        // encerrado, a gravacao orfa fica inacessivel ate o TTL).
+        if (!sp) return send(404, { error: 'Space não encontrado.' });
+        if (!spaceRoleOf(sp, me.id) &&
+            !(spaceIsEnded(sp) && !spaceIsPrivate(sp)))
+          return send(403, { error: 'Gravação disponível só para participantes ou após o Space público encerrar.' });
         let meta = await this.loadRecMeta(spaceId);
         if (meta && Date.now() - (meta.updatedMs || 0) > REC_TTL_MS) {
           await this.deleteRecording(spaceId); meta = null;
@@ -1682,7 +1997,7 @@ export class ScorpState {
               handle: a ? a.username : '',
               nickname: m.nickname || null,
               nameSticker: nameStickerOut(a),
-  fanTeam: a.fanTeam && a.fanTeam.name ? { name: a.fanTeam.name, color: a.fanTeam.color || 'blue' } : null,
+              fanTeam: a && a.fanTeam && a.fanTeam.name ? { name: a.fanTeam.name, color: a.fanTeam.color || 'blue' } : null,
               avatarUrl: a ? (a.avatar || './assets/default_avatar.svg') : './assets/default_avatar.svg',
               role: m.role };
           });
@@ -1700,48 +2015,47 @@ export class ScorpState {
           if (role === 'moderator' &&
               (body.visibility !== undefined || body.handle !== undefined))
             return send(403, { error: 'Moderador não muda a visibilidade nem o @handle: só o dono e admins.' });
-          const nextName = body.name !== undefined ? String(body.name || '').trim() : room.name;
-          const nextHandle = body.handle !== undefined
-            ? (body.handle === null || String(body.handle).trim() === '' ? null
-              : String(body.handle).trim().replace(/^@/, '').toLowerCase())
-            : room.handle;
-          if (this.roomReserved(nextName, nextHandle) && !this.roomOfficial(me) &&
-              !this.roomReserved(room.name, room.handle))
-            return send(403, { error: 'Nome reservado: Scorp é o canal oficial e só as contas oficiais podem usar esse nome.' });
+          // Valida TUDO antes de mutar: erro em qualquer campo nao
+          // pode deixar nome/descricao/etc. ja mudados na sala.
+          const next = { name: room.name, description: room.description,
+            visibility: room.visibility, handle: room.handle,
+            photoUrl: room.photoUrl || null };
           if (body.name !== undefined) {
-            const name = String(body.name || '').trim();
-            if (!name || name.length > 80)
+            next.name = String(body.name || '').trim();
+            if (!next.name || next.name.length > 80)
               return send(400, { error: 'Nome: de 1 a 80 caracteres.' });
-            room.name = name;
           }
           if (body.description !== undefined) {
-            const description = String(body.description || '').trim();
-            if (description.length > 280)
+            next.description = String(body.description || '').trim();
+            if (next.description.length > 280)
               return send(400, { error: 'Descrição: até 280 caracteres.' });
-            room.description = description;
           }
           if (body.visibility !== undefined) {
             if (body.visibility !== 'public' && body.visibility !== 'private')
               return send(400, { error: 'Visibilidade inválida: use public ou private.' });
-            room.visibility = body.visibility;
+            next.visibility = body.visibility;
           }
           if (body.handle !== undefined) {
-            if (body.handle === null || String(body.handle).trim() === '') room.handle = null;
+            if (body.handle === null || String(body.handle).trim() === '')
+              next.handle = null;
             else {
-              const handle = String(body.handle).trim().replace(/^@/, '').toLowerCase();
-              if (!/^[a-z0-9_]{3,32}$/.test(handle))
+              next.handle = String(body.handle).trim().replace(/^@/, '').toLowerCase();
+              if (!/^[a-z0-9_]{3,32}$/.test(next.handle))
                 return send(400, { error: 'Handle: 3 a 32 caracteres, só letras minúsculas, números ou underline.' });
-              if (rooms.some(r => r.id !== room.id && r.handle === handle))
+              if (rooms.some(r => r.id !== room.id && r.handle === next.handle))
                 return send(409, { error: 'Esse handle já está em uso por outro grupo ou canal.' });
-              room.handle = handle;
             }
           }
           if (body.photoUrl !== undefined) {
             const photo = this.roomPhotoCheck(body.photoUrl);
             if (!photo.ok)
               return send(400, { error: 'Foto inválida: envie uma imagem de até 300 KB pelo upload.' });
-            room.photoUrl = photo.value;
+            next.photoUrl = photo.value;
           }
+          if (this.roomReserved(next.name, next.handle) && !this.roomOfficial(me) &&
+              !this.roomReserved(room.name, room.handle))
+            return send(403, { error: 'Nome reservado: Scorp é o canal oficial e só as contas oficiais podem usar esse nome.' });
+          Object.assign(room, next);
           room.updatedAt = new Date().toISOString();
           await this.saveRooms();
           this.emitRooms('updated', room.id);

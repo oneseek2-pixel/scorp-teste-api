@@ -39,12 +39,12 @@ const j = async (method, p, body, token) => {
 };
 
 const h = await j('GET', '/api/health');
-ok('health version=16', h.data.version === 16, JSON.stringify(h.data));
+ok('health version=26', h.data.version === 26, JSON.stringify(h.data));
 
 const regA = await j('POST', '/api/auth/register',
-  { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1' });
+  { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1', birthDate: '1990-05-01' });
 const regB = await j('POST', '/api/auth/register',
-  { name: 'Beto Sala', username: 'beto_sala', email: 'beto@sala.dev', password: 'segredo2' });
+  { name: 'Beto Sala', username: 'beto_sala', email: 'beto@sala.dev', password: 'segredo2', birthDate: '1990-05-01' });
 ok('cadastros A/B', regA.status === 200 && regB.status === 200);
 const tokA = regA.data.token, tokB = regB.data.token;
 const idA = regA.data.user.id, idB = regB.data.user.id;
@@ -312,9 +312,13 @@ ok('busca de membros filtra', buscaM.data.members.length === 1 &&
 ok('apagar sala de foto (limpeza)', (await j('DELETE', '/api/rooms/' + fsId, undefined, tokA)).status === 200);
 
 // ---- canal Scorp dourado / nome reservado ----
-const regOf = await j('POST', '/api/auth/register',
-  { name: 'Scorp', username: 'scorp', email: 'oficial@sala.dev', password: 'segredo3' });
-const tokOf = regOf.data.token;
+// @scorp e reservado no cadastro (409): a conta oficial ja existe
+// em producao, entao o harness semeia a conta + sessao direto.
+api.db.accounts.push({ id: 'u_oficial_sala', name: 'Scorp',
+  username: 'scorp', email: 'oficial@sala.dev', bio: '', avatar: '',
+  banner: '', location: '', website: '' });
+api.syncUserIntoState(api.db.accounts.find(a => a.id === 'u_oficial_sala'));
+const tokOf = await api.newSession('u_oficial_sala');
 const canalScorp = await j('POST', '/api/rooms',
   { kind: 'channel', name: 'Scorp', handle: 'scorp' }, tokOf);
 ok('canal oficial Scorp nasce dourado', canalScorp.status === 201 &&
@@ -382,7 +386,7 @@ ok('mensagem com imagem + legenda',
 ok('membro le imagem da sala', (await getUp(chatImg.data.url, tokB)) === 200);
 const regC = await j('POST', '/api/auth/register',
   { name: 'Cida Sala', username: 'cida_sala',
-    email: 'cida@sala.dev', password: 'segredo4' });
+    email: 'cida@sala.dev', password: 'segredo4', birthDate: '1990-05-01' });
 ok('v15: nao-membro logado le imagem da previa publica',
   (await getUp(chatImg.data.url, regC.data.token)) === 200);
 ok('sem login nao le imagem da sala -> 404',
@@ -414,9 +418,9 @@ ok('arco invalido -> 400',
 // ---- v15: fixar, cargos, convite, previa ----
 const tokC = regC.data.token, idC = regC.data.user.id;
 const regD = await j('POST', '/api/auth/register',
-  { name: 'Davi Sala', username: 'davi_sala', email: 'davi@sala.dev', password: 'segredo5' });
+  { name: 'Davi Sala', username: 'davi_sala', email: 'davi@sala.dev', password: 'segredo5', birthDate: '1990-05-01' });
 const regE = await j('POST', '/api/auth/register',
-  { name: 'Eva Sala', username: 'eva_sala', email: 'eva@sala.dev', password: 'segredo6' });
+  { name: 'Eva Sala', username: 'eva_sala', email: 'eva@sala.dev', password: 'segredo6', birthDate: '1990-05-01' });
 const tokD = regD.data.token, tokE = regE.data.token, idD = regD.data.user.id;
 
 const priv = await j('POST', '/api/rooms',
@@ -477,7 +481,7 @@ ok('v15: previa privada com link: chat + Entrar, sem virar membro',
   privPreview.data.room.canJoin === true &&
   privPreview.data.room.joined === false &&
   privPreview.data.room.inviteCode === null &&
-  privPreview.data.room.pinnedMessage.id === pm1.data.message.id &&
+  privPreview.data.room.pinnedMessage === null &&
   privPreview.data.messages.length === 2 && privPreview.data.members.length === 0);
 ok('v15: previa nao virou membro (postar em privado -> 404)',
   (await j('POST', `/api/rooms/${privId}/messages`, { text: 'oi' }, tokB)).status === 404);
@@ -639,8 +643,8 @@ ok('v15: moderador apaga alheia no canal',
 ok('v15: admin edita canal',
   (await j('PATCH', '/api/rooms/' + chId, { description: 'canal editado' }, tokC)).status === 200);
 const chList = await j('GET', '/api/rooms?q=Canal%20V15', undefined, tokE);
-ok('v15: lista traz pinnedMessage e inviteCode null p/ nao-dono',
-  chList.data.rooms[0]?.pinnedMessage?.id === chMsg.data.message.id &&
+ok('v15: lista pinnedMessage/inviteCode null p/ nao-membro',
+  chList.data.rooms[0]?.pinnedMessage === null &&
   chList.data.rooms[0]?.inviteCode === null);
 
 
