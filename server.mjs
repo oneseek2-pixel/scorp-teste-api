@@ -114,7 +114,9 @@ const pubUser = (a) => ({
 function syncUserIntoState(a) {
   const u = pubUser(a);
   const i = db.state.users.findIndex(x => x.id === a.id);
-  if (i >= 0) db.state.users[i] = { ...db.state.users[i], ...u }; else db.state.users.push(u);
+  if (i >= 0) { db.state.users[i] = { ...db.state.users[i], ...u };
+    delete db.state.users[i].premiumRedeemedToken; }
+  else db.state.users.push(u);
 }
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 function newSession(userId) {
@@ -148,7 +150,8 @@ function mergeSync(body) {
       if (!item || !item.id) continue;
       // Usuário só existe se tiver conta: sync não cria perfil falso/verificado.
       if (c === 'users' && !db.accounts.some(a => a.id === item.id)) continue;
-      map.set(item.id, { ...map.get(item.id), ...item });
+      const clean = { ...item }; delete clean.premiumRedeemedToken;
+      map.set(item.id, { ...map.get(item.id), ...clean });
     }
     s[c] = [...map.values()];
   }
@@ -364,20 +367,31 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
     if (path === '/api/premium/redeem' && req.method === 'POST') {
+      if (!me) return send(401, { error: 'Faça login para resgatar o código.', codeStatus: 'invalid' });
       if (rateLimited('premium:' + clientIp(req), 10, 10 * 60 * 1000))
         return send(429, { error: 'Muitas tentativas de código. Espere alguns minutos.' });
-      if (!me) return send(401, { error: 'Faça login para resgatar o código.', codeStatus: 'invalid' });
-      const CODES = ['SCORP-VIP-2026','SCORP-GOLD-91X','SCORP-ELITE-77K','SCORP-PRIME-42M','SCORP-STAR-88Z','SCORP-FOUNDER-01'];
       const code = String(body.code || '').trim().toUpperCase().replace(/\s+/g, '');
-      if (!CODES.includes(code)) return send(400, { error: 'Código inválido. Verifique e tente novamente.', codeStatus: 'invalid' });
+      const CODE_HASHES = ['2f5186e6288dc201c1364a776d13e1e3145ccb0e1694ebcf12c9d6d42ae59ec5', '91d36affd2d4f0a5f37bae1960511027279a7c576308e4c521706aa68a708397', 'aed11cd169ec06e3fa67cb60927c813519508c348cd5140b87b673bd8b7c3be4', 'c9f46fef4c546f4b1107843c4cc46aea05931aff11d1681fcf001a76b73c7606', 'aef3286449fec31fdbe55eac2e25b4feedfbd11a77604f037f979a8fc251733c', '92295e1fdf78675fc72a792f926fbb7703b7fd6e920aa212a1be87dc88dbbceb', '78b46c73ffd76143b90044e285b6e4d7ba3d6a40178823b7368c31b15172ed19', '0ef07b8589a2353b84d493129368a10ccb99ad1ee37ef48bcd538e6cabb040dd', '83ee812f363a2da5be75cbf7e49bdc5395b1e6bee8f751f9a8670af317578cd8', 'd4717d6867bf4054d82eee1295b1e303b8ffc9333548efa025d30d8c3e651959', 'ca1d71c8a9f1b2f37ceb9c6a9351956209ada04a168c7c00bca80c3fe9c910a5'];
+      const h = crypto.createHash('sha256').update(code).digest('hex');
+      if (!CODE_HASHES.includes(h)) return send(400, { error: 'Código inválido. Verifique e tente novamente.', codeStatus: 'invalid' });
       db.premiumUsedCodes = db.premiumUsedCodes || {};
-      const usedBy = db.premiumUsedCodes[code];
+      for (const k of Object.keys(db.premiumUsedCodes)) {
+        if (k.startsWith('hash:')) continue;
+        const legacy = 'hash:' + crypto.createHash('sha256')
+          .update(k.trim().toUpperCase().replace(/\s+/g, '')).digest('hex');
+        if (!db.premiumUsedCodes[legacy])
+          db.premiumUsedCodes[legacy] = db.premiumUsedCodes[k];
+        delete db.premiumUsedCodes[k];
+      }
+      const codeKey = 'hash:' + h;
+      const usedBy = db.premiumUsedCodes[codeKey];
       if (usedBy && usedBy !== me.id) return send(409, { error: 'Este código já foi utilizado e não está mais disponível.', codeStatus: 'already_used' });
       if (!usedBy) {
         const now = Date.now();
+        const base = Math.max(now, Date.parse(me.premiumExpiresAt || '') || 0);
         me.premiumTier = 'premium'; me.premiumActivatedAt = new Date(now).toISOString();
-        me.premiumExpiresAt = new Date(now + 30*24*60*60*1000).toISOString(); me.premiumDurationDays = 30;
-        db.premiumUsedCodes[code] = me.id;
+        me.premiumExpiresAt = new Date(base + 30*24*60*60*1000).toISOString(); me.premiumDurationDays = 30;
+        db.premiumUsedCodes[codeKey] = me.id;
       }
       syncUserIntoState(me); save();
       return send(200, { ok: true, codeStatus: usedBy ? 'already_redeemed' : 'redeemed', durationDays: 30, expiresAt: me.premiumExpiresAt, user: pubUser(me) });
