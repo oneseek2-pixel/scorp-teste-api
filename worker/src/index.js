@@ -199,7 +199,9 @@ export class ScorpState {
     db.state.posts = (db.state.posts || []).filter(p =>
       !TEST_POST_IDS.has(p.id) &&
       !/^Anúncio de prova da Scorp/.test(p.text || p.content || '') &&
-      !/^Post de auditoria de perfil/.test(p.text || p.content || ''));
+      !/^Post de auditoria de perfil/.test(p.text || p.content || '') &&
+      !/Prova de migração para o Cloudflare|Prova Cloudflare \(teste\)/.test(p.text || p.content || '') &&
+      !/^Estou ao vivo agora no Space: "(teste|Prova Cloudflare)/.test(p.text || p.content || ''));
   }
 
   async save({ bump = true } = {}) {
@@ -817,7 +819,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 24, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 25, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
