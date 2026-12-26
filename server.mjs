@@ -350,11 +350,34 @@ const roomRole = (room, userId) => {
   const m = (room.members || []).find(x => x.id === userId);
   return m ? m.role : null;
 };
+const roomReserved = (name, handle) =>
+  String(name || '').toLowerCase().replace(/ø/g, 'o')
+    .replace(/[^a-z0-9]/g, '') === 'scorp' ||
+  String(handle || '').toLowerCase() === 'scorp';
+const roomOfficial = (user) => !!user &&
+  ['scorp', 'oscix', 'italo', 'italoe']
+    .includes(String(user.username || '').toLowerCase());
+function roomPhotoCheck(v) {
+  if (v === undefined || v === null || v === '') return { ok: true, value: null };
+  const m = /^\/api\/uploads\/([a-f0-9]{20})$/.exec(String(v));
+  const meta = m && db.uploads ? db.uploads[m[1]] : null;
+  const size = meta ? Math.floor(String(meta.data || '').length * 3 / 4) : 0;
+  if (!meta || !String(meta.type || '').startsWith('image/') || size > 307200)
+    return { ok: false };
+  return { ok: true, value: String(v) };
+}
 function roomSummary(room, me) {
   const role = me ? roomRole(room, me.id) : null;
+  const ow = db.accounts.find(a => a.id === room.ownerId);
   return { id: room.id, kind: room.kind, name: room.name,
     description: room.description || '', visibility: room.visibility,
     handle: room.handle || null, ownerId: room.ownerId,
+    photoUrl: room.photoUrl || null,
+    verified: (room.kind === 'channel' &&
+      roomReserved(room.name, room.handle) &&
+      roomOfficial(ow)) ? 'gold' : null,
+    owner: ow ? { id: ow.id, name: ow.name, handle: ow.username,
+      avatarUrl: ow.avatar || './assets/default_avatar.svg' } : null,
     memberCount: (room.members || []).length, joined: !!role, role,
     lastMessage: room.lastMessage || null,
     updatedAt: room.updatedAt, createdAt: room.createdAt };
@@ -418,7 +441,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (path === '/api/health') { const configured = PERSIST !== 'arquivo-local-descartavel';
-      return send(200, { ok: true, status: 'test-environment', disposable: !configured, version: 11, persistence: PERSIST, persistenceConfigured: configured, persistent: configured && !persistError, persistError, lastPersistAt, users: db.accounts.length, posts: db.state.posts.length }); }
+      return send(200, { ok: true, status: 'test-environment', disposable: !configured, version: 12, persistence: PERSIST, persistenceConfigured: configured, persistent: configured && !persistError, persistError, lastPersistAt, users: db.accounts.length, posts: db.state.posts.length }); }
     if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
     if (path === '/api/auth/providers' || path === '/api/security/status')
       return send(200, { providers: [], oauthProviders: [] });
@@ -917,9 +940,14 @@ const server = http.createServer(async (req, res) => {
           if (rooms.some(r => r.handle === handle))
             return send(409, { error: 'Esse handle já está em uso por outro grupo ou canal.' });
         }
+        if (roomReserved(name, handle) && !roomOfficial(me))
+          return send(403, { error: 'Nome reservado: Scorp é o canal oficial e só as contas oficiais podem usar esse nome.' });
+        const photo = roomPhotoCheck(body.photoUrl);
+        if (!photo.ok)
+          return send(400, { error: 'Foto inválida: envie uma imagem de até 300 KB pelo upload.' });
         const now = new Date().toISOString();
         const room = { id: 'room_' + crypto.randomBytes(8).toString('hex'), kind, name, description,
-          visibility, handle, ownerId: me.id,
+          visibility, handle, ownerId: me.id, photoUrl: photo.value,
           members: [{ id: me.id, role: 'owner', joinedAt: now }],
           lastMessage: null, nextSeq: 1, lastAtMs: 0,
           createdAt: now, updatedAt: now };
@@ -963,10 +991,16 @@ const server = http.createServer(async (req, res) => {
           Number(url.searchParams.get('membersLimit')) || 50));
         const mOffset = Math.max(0, Number(url.searchParams.get('membersOffset')) || 0);
         const rank = { owner: 0, admin: 1, member: 2 };
-        const sorted = [...room.members].sort((a, b) =>
+        const byId = new Map(db.accounts.map(a => [a.id, a]));
+        const mq = String(url.searchParams.get('membersQ') || '').trim().toLowerCase();
+        const pool = mq ? room.members.filter(m => {
+          const a = byId.get(m.id);
+          return a && (a.name.toLowerCase().includes(mq) ||
+            a.username.toLowerCase().includes(mq.replace(/^@/, '')));
+        }) : room.members;
+        const sorted = [...pool].sort((a, b) =>
           (rank[a.role] - rank[b.role]) ||
           String(a.joinedAt).localeCompare(String(b.joinedAt)));
-        const byId = new Map(db.accounts.map(a => [a.id, a]));
         const members = sorted.slice(mOffset, mOffset + mLimit).map(m => {
           const a = byId.get(m.id);
           return { id: m.id, name: a ? a.name : 'Conta removida',
@@ -978,6 +1012,56 @@ const server = http.createServer(async (req, res) => {
         return send(200, { room: roomSummary(room, me), members,
           membersOffset: mOffset, hasMoreMembers: mOffset + mLimit < sorted.length,
           messages: msgs.slice(-50).map(m => roomMessageOut(m, me)) });
+      }
+      if (!sub && req.method === 'PATCH') {
+        if (room.ownerId !== me.id)
+          return send(403, { error: 'Só o dono edita o grupo ou canal.' });
+        const nextName = body.name !== undefined ? String(body.name || '').trim() : room.name;
+        const nextHandle = body.handle !== undefined
+          ? (body.handle === null || String(body.handle).trim() === '' ? null
+            : String(body.handle).trim().replace(/^@/, '').toLowerCase())
+          : room.handle;
+        if (roomReserved(nextName, nextHandle) && !roomOfficial(me) &&
+            !roomReserved(room.name, room.handle))
+          return send(403, { error: 'Nome reservado: Scorp é o canal oficial e só as contas oficiais podem usar esse nome.' });
+        if (body.name !== undefined) {
+          const name = String(body.name || '').trim();
+          if (!name || name.length > 80)
+            return send(400, { error: 'Nome: de 1 a 80 caracteres.' });
+          room.name = name;
+        }
+        if (body.description !== undefined) {
+          const description = String(body.description || '').trim();
+          if (description.length > 280)
+            return send(400, { error: 'Descrição: até 280 caracteres.' });
+          room.description = description;
+        }
+        if (body.visibility !== undefined) {
+          if (body.visibility !== 'public' && body.visibility !== 'private')
+            return send(400, { error: 'Visibilidade inválida: use public ou private.' });
+          room.visibility = body.visibility;
+        }
+        if (body.handle !== undefined) {
+          if (body.handle === null || String(body.handle).trim() === '') room.handle = null;
+          else {
+            const handle = String(body.handle).trim().replace(/^@/, '').toLowerCase();
+            if (!/^[a-z0-9_]{3,32}$/.test(handle))
+              return send(400, { error: 'Handle: 3 a 32 caracteres, só letras minúsculas, números ou underline.' });
+            if (rooms.some(r => r.id !== room.id && r.handle === handle))
+              return send(409, { error: 'Esse handle já está em uso por outro grupo ou canal.' });
+            room.handle = handle;
+          }
+        }
+        if (body.photoUrl !== undefined) {
+          const photo = roomPhotoCheck(body.photoUrl);
+          if (!photo.ok)
+            return send(400, { error: 'Foto inválida: envie uma imagem de até 300 KB pelo upload.' });
+          room.photoUrl = photo.value;
+        }
+        room.updatedAt = new Date().toISOString();
+        saveQuiet();
+        emitRooms('updated', room.id);
+        return send(200, { room: roomSummary(room, me) });
       }
       if (!sub && req.method === 'DELETE') {
         if (room.ownerId !== me.id)

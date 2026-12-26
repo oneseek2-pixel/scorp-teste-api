@@ -39,7 +39,7 @@ const j = async (method, p, body, token) => {
 };
 
 const h = await j('GET', '/api/health');
-ok('health version=11', h.data.version === 11, JSON.stringify(h.data));
+ok('health version=12', h.data.version === 12, JSON.stringify(h.data));
 
 const regA = await j('POST', '/api/auth/register',
   { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1' });
@@ -267,6 +267,70 @@ const sync = await j('POST', '/api/sync',
   { posts: [{ id: 'post_rooms_1', authorId: idA, text: 'feed segue vivo' }] }, tokA);
 ok('sync/feed segue funcionando', sync.status === 200 &&
   sync.data.state.posts.some(p => p.id === 'post_rooms_1'));
+
+// ---- foto + detalhes/edição (v12) ----
+const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+const upRaw = async (bytes, type, token) => {
+  const r = await api.fetch(new Request('http://local/api/upload', { method: 'POST',
+    headers: { 'Content-Type': type, Authorization: 'Bearer ' + token }, body: bytes }));
+  let data = null; try { data = await r.json(); } catch {}
+  return { status: r.status, data };
+};
+const up1 = await upRaw(png1x1, 'image/png', tokA);
+ok('upload foto ok', up1.status === 200 && /^\/api\/uploads\/[a-f0-9]{20}$/.test(up1.data.url || ''));
+const fotoSala = await j('POST', '/api/rooms',
+  { kind: 'group', name: 'Foto Sala', visibility: 'private', photoUrl: up1.data.url }, tokA);
+ok('criar privado com foto', fotoSala.status === 201 && fotoSala.data.room.photoUrl === up1.data.url);
+ok('summary traz dono', fotoSala.data.room.owner?.handle === 'ana_sala');
+const fsId = fotoSala.data.room.id;
+const listB = await j('GET', '/api/rooms?q=Foto%20Sala', undefined, tokB);
+ok('privado c/ foto nao vaza p/ nao-membro', !listB.data.rooms.some(r => r.id === fsId));
+ok('foto invalida -> 400', (await j('POST', '/api/rooms',
+  { kind: 'group', name: 'X', photoUrl: 'https://evil.example/x.png' }, tokA)).status === 400);
+const upTxt = await upRaw(Buffer.from('oi'), 'text/plain', tokA);
+ok('foto nao-imagem -> 400', (await j('PATCH', '/api/rooms/' + fsId,
+  { photoUrl: upTxt.data.url }, tokA)).status === 400);
+ok('membro comum nao edita -> 403', (await j('PATCH', '/api/rooms/' + gid,
+  { name: 'Hackeado' }, tokB)).status === 403);
+const edit = await j('PATCH', '/api/rooms/' + fsId,
+  { name: 'Foto Sala 2', description: 'desc nova', visibility: 'public', handle: 'foto_sala' }, tokA);
+ok('dono edita nome/desc/visibilidade/@', edit.status === 200 &&
+  edit.data.room.name === 'Foto Sala 2' && edit.data.room.visibility === 'public' &&
+  edit.data.room.handle === 'foto_sala');
+const up2 = await upRaw(png1x1, 'image/jpeg', tokA);
+const trocaFoto = await j('PATCH', '/api/rooms/' + fsId, { photoUrl: up2.data.url }, tokA);
+ok('dono troca foto', trocaFoto.status === 200 && trocaFoto.data.room.photoUrl === up2.data.url);
+const semFoto = await j('PATCH', '/api/rooms/' + fsId, { photoUrl: null }, tokA);
+ok('dono remove foto', semFoto.status === 200 && semFoto.data.room.photoUrl === null);
+await j('POST', '/api/rooms/' + fsId + '/join', {}, tokB);
+const buscaM = await j('GET', '/api/rooms/' + fsId + '?membersQ=beto', undefined, tokA);
+ok('busca de membros filtra', buscaM.data.members.length === 1 &&
+  buscaM.data.members[0].handle === 'beto_sala');
+ok('apagar sala de foto (limpeza)', (await j('DELETE', '/api/rooms/' + fsId, undefined, tokA)).status === 200);
+
+// ---- canal Scorp dourado / nome reservado ----
+const regOf = await j('POST', '/api/auth/register',
+  { name: 'Scorp', username: 'scorp', email: 'oficial@sala.dev', password: 'segredo3' });
+const tokOf = regOf.data.token;
+const canalScorp = await j('POST', '/api/rooms',
+  { kind: 'channel', name: 'Scorp', handle: 'scorp' }, tokOf);
+ok('canal oficial Scorp nasce dourado', canalScorp.status === 201 &&
+  canalScorp.data.room.verified === 'gold');
+const grupoScorp = await j('POST', '/api/rooms',
+  { kind: 'group', name: 'Scorp' }, tokOf);
+ok('grupo Scorp oficial SEM dourado', grupoScorp.status === 201 &&
+  !grupoScorp.data.room.verified);
+ok('comum criar canal Scorp -> 403 reservado', (await j('POST', '/api/rooms',
+  { kind: 'channel', name: 'Scorp' }, tokB)).status === 403);
+ok('comum criar grupo Scorp -> 403 reservado', (await j('POST', '/api/rooms',
+  { kind: 'group', name: ' s c o r p ' }, tokB)).status === 403);
+ok('comum renomear p/ Scorp -> 403', (await j('PATCH', '/api/rooms/' + gid,
+  { name: 'Scorp' }, tokA)).status === 403);
+const listaScorp = await j('GET', '/api/rooms?q=scorp', undefined, tokB);
+ok('busca mostra dourado so no canal', listaScorp.data.rooms
+  .filter(r => r.verified === 'gold').length === 1);
+await j('DELETE', '/api/rooms/' + canalScorp.data.room.id, undefined, tokOf);
+await j('DELETE', '/api/rooms/' + grupoScorp.data.room.id, undefined, tokOf);
 
 console.log(`\n${pass} passaram, ${fail} falharam`);
 process.exit(fail ? 1 : 0);

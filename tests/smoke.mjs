@@ -74,7 +74,7 @@ const j = async (method, p, body, token) => {
 let proc = startServer();
 try {
   const h = await waitHealth(proc);
-  ok('health version=11', h.version === 11, JSON.stringify(h));
+  ok('health version=12', h.version === 12, JSON.stringify(h));
   ok('health persistent=true (mock GitHub)', h.persistent === true && h.persistence === 'github');
   ok('health sem persistError', !h.persistError);
 
@@ -202,8 +202,8 @@ try {
   // ---- sem envs de persistência: health honesto ----
   proc = startServer({ GITHUB_TOKEN: '', GITHUB_DATA_REPO: '' });
   const h3 = await waitHealth(proc);
-  ok('sem env: persistent=false, disposable=true, version=11',
-    h3.persistent === false && h3.disposable === true && h3.version === 11, JSON.stringify(h3));
+  ok('sem env: persistent=false, disposable=true, version=12',
+    h3.persistent === false && h3.disposable === true && h3.version === 12, JSON.stringify(h3));
   proc.kill('SIGTERM');
   await new Promise(r => proc.on('exit', r));
 } finally {
