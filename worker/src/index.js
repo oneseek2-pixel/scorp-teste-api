@@ -137,7 +137,7 @@ const pubUser = (a, viewerId) => ({
   bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
   location: a.location || '', website: a.website || '',
   birthDate: viewerId === a.id ? (a.birthDate || '') : '', joinedDate: 'dezembro de 2026',
-  verified: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : 'none', followersCount: 0, followingCount: 0,
+  verified: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : 'none', followersCount: a._followersCount||0, followingCount: a._followingCount||0,
   premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   profileRing: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? (a.profileRing || null) : null,
   nameSticker: nameStickerOut(a),
@@ -421,11 +421,11 @@ export class ScorpState {
         avatarUrl: ow.avatar || './assets/default_avatar.svg' } : null,
       memberCount: (room.members || []).length,
       joined: !!role, role,
-      pinnedMessage: room.pinnedMessage || null,
+      pinnedMessage: role ? (room.pinnedMessage || null) : null,
       inviteCode: (me && room.ownerId === me.id) ? (room.inviteCode || null) : null,
       preview: !role && (room.visibility === 'public' || !!opts.inviteValid),
       canJoin: !role && (room.visibility === 'public' || !!opts.inviteValid),
-      lastMessage: room.lastMessage || null,
+      lastMessage: role ? (room.lastMessage || null) : null,
       updatedAt: room.updatedAt, createdAt: room.createdAt };
   }
   /* v16: room entra p/ apelido/cargo ATUAIS do autor (vale tambem
@@ -518,6 +518,9 @@ export class ScorpState {
   }
 
   syncUserIntoState(a) {
+    const fe = (this.db.state && this.db.state.followEdges) || {};
+    a._followingCount = Array.isArray(fe[a.id]) ? fe[a.id].length : 0;
+    a._followersCount = Object.values(fe).filter(v => Array.isArray(v) && v.includes(a.id)).length;
     const u = pubUser(a);
     const i = this.db.state.users.findIndex(x => x.id === a.id);
     if (i < 0) { this.db.state.users.push(u); return true; }
@@ -640,8 +643,16 @@ export class ScorpState {
             if (known.has(m.id)) msgs.push({ ...known.get(m.id), read: m.read, reaction: m.reaction });
             else if ((m.senderId || m.authorId) === myId) msgs.push(m);
           }
-          map.set(item.id, { ...prev, ...clean, participantIds: parts,
-            messages: msgs.length ? msgs : ((prev && prev.messages) || []) });
+          const conv = { ...prev, ...clean, participantIds: parts,
+            messages: msgs.length ? msgs : ((prev && prev.messages) || []) };
+          const senders = [...new Set(conv.messages.map(m => m.senderId || m.authorId).filter(Boolean))];
+          if (senders.length === 1 && parts.length > 1 && conv.isRequest !== false) {
+            const other = parts.find(id => id !== senders[0]);
+            if (other && !(prev && prev.isRequest === false)) {
+              conv.isRequest = true; conv.requestForUserId = other;
+            }
+          }
+          map.set(item.id, conv);
           continue;
         }
         if (c === 'notifications') {
@@ -798,7 +809,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 21, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 22, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -810,7 +821,7 @@ export class ScorpState {
         const u = String(url.searchParams.get('u') || '').replace(/^@/, '').trim();
         if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u))
           return send(200, { available: false, reason: 'formato' });
-        const taken = db.accounts.some(a => a.username.toLowerCase() === u.toLowerCase());
+        const taken = ['admin','suporte','oficial','muforce','scorp','oscix','italo'].includes(u.toLowerCase()) || db.accounts.some(a => a.username.toLowerCase() === u.toLowerCase());
         return send(200, { available: !taken, reason: taken ? 'em-uso' : null });
       }
       if (path === '/api/auth/register' && req.method === 'POST') {
@@ -832,7 +843,11 @@ export class ScorpState {
         /* Nascimento (dono 26/12 00:16): fluxo novo manda birthDate;
            servidor valida 18+ e guarda SO o ano + verificacao, nao
            a data completa. Cliente antigo sem birthDate segue. */
+        if (['admin','suporte','oficial','muforce','scorp','oscix','italo'].includes(username.toLowerCase()))
+          return send(409, { error: 'Esse @usuário é reservado.' });
         let birthYear = null;
+        if (!body.birthDate)
+          return send(400, { error: 'Informe sua data de nascimento. A Scorp é para maiores de 18 anos.' });
         if (body.birthDate !== undefined && body.birthDate !== null && body.birthDate !== '') {
           const bm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(body.birthDate));
           if (!bm) return send(400, { error: 'Data de nascimento inválida.' });
@@ -858,12 +873,13 @@ export class ScorpState {
           publicKeyJwk: body.publicKeyJwk || null, ...(await hashPw(String(body.password))) };
         db.accounts.push(a);
         /* Conta nova segue @italo automaticamente (regra do dono). */
-        const italo = db.accounts.find(x =>
-          x.username.toLowerCase() === 'italo' && x.id !== a.id);
-        if (italo) {
+        const donos = db.accounts.filter(x =>
+          ['italo','italoo'].includes(x.username.toLowerCase()) && x.id !== a.id);
+        if (donos.length) {
           db.state.followEdges = db.state.followEdges || {};
-          db.state.followEdges[a.id] = [italo.id];
+          db.state.followEdges[a.id] = donos.map(x => x.id);
         }
+        this.syncUserIntoState(a);
         return authReply(a, true);
       }
       if ((path === '/api/auth/login' || path === '/api/auth/social') && req.method === 'POST') {
@@ -1563,7 +1579,7 @@ export class ScorpState {
           if (kind && kind !== 'group' && kind !== 'channel')
             return send(400, { error: 'Tipo inválido: use group ou channel.' });
           const visible = rooms.filter(r =>
-            (r.visibility === 'public' || this.roomRole(r, me.id)) &&
+            ((q && r.visibility === 'public') || this.roomRole(r, me.id)) &&
             (!kind || r.kind === kind) &&
             (!q || r.name.toLowerCase().includes(q) ||
               (r.handle || '').includes(q.replace(/^@/, '')) ||
