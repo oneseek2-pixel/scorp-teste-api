@@ -17,6 +17,11 @@
 // Workers), salt aleatório de 16 bytes. Sessões: token aleatório,
 // guardado só o hash SHA-256. Sem APIs de Node.
 
+// Epoca do banco: muda a cada ZERO total. Cliente com estado local
+// de epoca anterior descarta o fantasma em vez de exibir/reenviar
+// (zero de 2026-12-26 22:25; purga v209 nao pegou no aparelho do dono
+// porque o estado criptografado local restaurava posts apagados).
+const DB_EPOCH = '20261226zero';
 const MAX_BODY = 26_000_000; // upload máx. 25 MB + folga
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100_000;
@@ -1000,7 +1005,8 @@ export class ScorpState {
         'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
         'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Filename,If-None-Match',
         'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-        'Access-Control-Expose-Headers': 'X-State-Updated-At,ETag', 'Cache-Control': 'no-store', ...extra },
+        'Access-Control-Expose-Headers': 'X-State-Updated-At,ETag,X-DB-Epoch',
+        'X-DB-Epoch': DB_EPOCH, 'Cache-Control': 'no-store', ...extra },
     });
     if (req.method === 'OPTIONS') return send(204, null);
     const raw = new Uint8Array(await req.arrayBuffer());
@@ -1021,7 +1027,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 29, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 30, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
