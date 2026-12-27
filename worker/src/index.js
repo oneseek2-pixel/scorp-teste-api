@@ -1021,74 +1021,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 28, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
-      /* TEMPORARIO 26/12 22:25: zero total ordenado pelo dono +
-         canal oficial. Token de uso unico (so o hash aqui);
-         REMOVER este bloco logo apos executar. */
-      if (path === '/api/admin/zero-export' || path === '/api/admin/zero-e-canal') {
-        const tok = req.headers.get('x-zero-token') || '';
-        const tokHash = await sha256Hex(tok);
-        if (!timingSafeEqualStr(tokHash,
-          '1f3e0b5caf1915d54b600e1e53e7c349271bb8bd247f115e9f2048fbd488f01b'))
-          return send(403, { error: 'Acesso restrito.' });
-        await this.ensureRooms();
-        if (path === '/api/admin/zero-export' && req.method === 'GET') {
-          const roomMsgs = {};
-          const listed = await this.ctx.storage.list({ prefix: 'roommsgs:' });
-          for (const [k, v] of listed) roomMsgs[k.slice(9)] = v;
-          const allKeys = [...(await this.ctx.storage.list()).keys()];
-          return send(200, { exportedAt: new Date().toISOString(),
-            db: this.db, rooms: this.roomsData.rooms, roomMsgs,
-            storageKeys: allKeys,
-            note: 'bytes de uploads/gravacoes nao exportados (so metadados em db.uploads)' });
-        }
-        if (path === '/api/admin/zero-e-canal' && req.method === 'POST') {
-          if (body.confirm !== 'ZERAR TUDO')
-            return send(400, { error: 'confirmacao ausente' });
-          const before = { users: this.db.accounts.length,
-            posts: this.db.state.posts.length,
-            rooms: this.roomsData.rooms.length,
-            uploads: Object.keys(this.db.uploads || {}).length };
-          await this.ctx.storage.deleteAll();
-          this.db = freshDb();
-          this.normalizeDb();
-          this.roomsData = { rooms: [] };
-          this.roomMsgs = new Map();
-          this.recMeta = {}; this.chunks = {};
-          this.spaceAudio = {}; this.callSignals = {};
-          /* Conta oficial travada: senha aleatoria descartada,
-             ninguem loga nela. Dona do canal oficial. */
-          const official = { id: 'u_' + randomHex(8), name: 'Scorp',
-            username: 'scorp', email: 'scorp@scorp.local',
-            bio: 'Conta oficial da Scorp.',
-            avatar: './assets/scorpe_avatar.svg', banner: '',
-            birthYear: null, ageVerified: false, publicKeyJwk: null,
-            officialLocked: true,
-            ...(await hashPw(randomHex(32))) };
-          this.db.accounts.push(official);
-          this.syncUserIntoState(official);
-          const now = new Date().toISOString();
-          const channel = { id: 'room_' + randomHex(8), kind: 'channel',
-            name: 'Scorp Atualizações',
-            description: 'Atualizações oficiais da Scorp: novidades, ' +
-              'correções e avisos do app.',
-            visibility: 'public', handle: 'scorp_atualizacoes',
-            ownerId: official.id, photoUrl: null,
-            members: [{ id: official.id, role: 'owner', joinedAt: now }],
-            pinnedMessage: null, inviteCode: null, lastMessage: null,
-            nextSeq: 1, lastAtMs: 0, createdAt: now, updatedAt: now };
-          this.roomsData.rooms.push(channel);
-          await this.save();
-          await this.saveRooms();
-          return send(200, { ok: true, before,
-            after: { users: this.db.accounts.length,
-              posts: this.db.state.posts.length,
-              rooms: this.roomsData.rooms.length },
-            official: { username: official.username },
-            channel: this.roomSummary(channel, official) });
-        }
-        return send(405, { error: 'Método não suportado.' });
-      }
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 29, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
