@@ -245,6 +245,16 @@ export class ScorpState {
     db.tickets = db.tickets || []; db.lgpdRequests = db.lgpdRequests || [];
     db.apiKeys = db.apiKeys || []; db.userMeta = db.userMeta || {};
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
+    // Rotacao unica (QA 23:23): streamKey vazou no /api/state anonimo
+    // antes da v31; invalida qualquer chave existente uma vez.
+    if (!db.liveKeyRotatedV31) {
+      const ls = db.state.liveStudio || {};
+      for (const k of Object.keys(ls)) {
+        if (ls[k] && typeof ls[k] === 'object' && ls[k].streamKey)
+          ls[k] = { ...ls[k], streamKey: 'sk_' + randomHex(16) };
+      }
+      db.liveKeyRotatedV31 = true;
+    }
     // Faxina v24 (dono 26/12): posts de prova/auditoria fora do feed.
     const TEST_POST_IDS = new Set(['p_9d629257c18b7c650afb',
       'p_a86d78ee975474381558', 'p_my4jgwr9_whf1o']);
@@ -674,6 +684,9 @@ export class ScorpState {
       lgpdRequests: mine(st.lgpdRequests, ['userId', 'ownerId', 'requesterId']),
       reports: mine(st.reports, ['reporterId', 'userId', 'ownerId']),
       eliminatedPosts: [],
+      // liveStudio guarda streamKey: so o do proprio dono sai.
+      liveStudio: (myId && st.liveStudio && st.liveStudio[myId])
+        ? { [myId]: st.liveStudio[myId] } : {},
       userPreferences: (this.db.userPrefs && this.db.userPrefs[myId]) || {},
       settings: (this.db.userSettings && this.db.userSettings[myId]) || {},
       currentUserId: myId };
@@ -1027,7 +1040,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 30, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 31, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });

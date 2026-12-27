@@ -235,6 +235,16 @@ for (const [key, id] of [['drafts', 'dr_a'], ['scheduledPosts', 'sch_a'],
 ok('stateFor eliminatedPosts vazio p/ todos',
   stateA.eliminatedPosts.length === 0 && stateB.eliminatedPosts.length === 0);
 await j('POST', '/api/sync', {
+  liveStudio: { [idA]: { title: 'live da ana', streamKey: 'chave_seg_a' } },
+}, tokA);
+const stateLiveA = (await j('GET', '/api/state', undefined, tokA)).data;
+const stateLiveB = (await j('GET', '/api/state', undefined, tokB)).data;
+const stateLiveAnon = (await j('GET', '/api/state')).data;
+ok('stateFor liveStudio/streamKey: so o dono ve',
+  stateLiveA.liveStudio?.[idA]?.streamKey === 'chave_seg_a' &&
+  !JSON.stringify(stateLiveB.liveStudio || {}).includes('chave_seg_a') &&
+  !JSON.stringify(stateLiveAnon.liveStudio || {}).includes('chave_seg_a'));
+await j('POST', '/api/sync', {
   drafts: [{ id: 'dr_fake', userId: idA, content: 'plantado' }],
   reports: [{ id: 'rep_fake', reporterId: idA }],
 }, tokB);
