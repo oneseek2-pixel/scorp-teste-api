@@ -660,7 +660,8 @@ export class ScorpState {
       }),
       conversations: (st.conversations || []).filter(c =>
         c && Array.isArray(c.participantIds) &&
-        c.participantIds.includes(myId)),
+        c.participantIds.includes(myId) &&
+        c.declinedForUserId !== myId),
       // Space privado so p/ host/participantes; publico normal.
       // Sem isso o /api/state vazava titulo/participantes/chat do
       // privado inteiro p/ qualquer logado (e p/ anonimo).
@@ -782,6 +783,40 @@ export class ScorpState {
           const conv = { ...prev, ...clean, participantIds: parts,
             messages: msgs.length ? msgs : ((prev && prev.messages) || []) };
           const senders = [...new Set(conv.messages.map(m => m.senderId || m.authorId).filter(Boolean))];
+          // Solicitacao DM (v32): aceitar/recusar persiste.
+          // Antes o aceite do bundle (isRequest=false,
+          // requestForUserId=undefined -> some do JSON) mantinha
+          // o requestForUserId antigo do prev e apos reload a
+          // conversa voltava p/ Solicitacoes. Recusa e so do
+          // servidor (declinedForUserId): cliente nao forja nem
+          // apaga; mensagem NOVA do remetente reabre a
+          // solicitacao p/ quem recusou.
+          delete conv.declinedForUserId; delete conv.declinedAt;
+          if (prev && prev.declinedForUserId) {
+            const newFromOther = msgs.some(m => !known.has(m.id) &&
+              (m.senderId || m.authorId) !== prev.declinedForUserId);
+            if (newFromOther) {
+              conv.isRequest = true;
+              conv.requestForUserId = prev.declinedForUserId;
+            } else {
+              conv.declinedForUserId = prev.declinedForUserId;
+              conv.declinedAt = prev.declinedAt;
+              conv.isRequest = true;
+              conv.requestForUserId = prev.declinedForUserId;
+            }
+          } else if (prev && prev.isRequest === false) {
+            // ja aceita: sync velho do remetente nao reverte
+            conv.isRequest = false; delete conv.requestForUserId;
+          } else if (clean.isRequest === false && prev) {
+            if (!prev.requestForUserId || prev.requestForUserId === myId) {
+              // quem recebeu aceitou
+              conv.isRequest = false; delete conv.requestForUserId;
+            } else {
+              // remetente nao aceita a propria solicitacao
+              conv.isRequest = prev.isRequest;
+              conv.requestForUserId = prev.requestForUserId;
+            }
+          }
           if (senders.length === 1 && parts.length > 1 && conv.isRequest !== false) {
             const other = parts.find(id => id !== senders[0]);
             if (other && !(prev && prev.isRequest === false)) {
@@ -1040,7 +1075,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 31, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 32, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1205,6 +1240,32 @@ export class ScorpState {
         this.mergeSync(body, me); await this.extractDataMedia(); await this.save();
         return send(200, { ok: true, state: this.stateFor(me) },
           { 'X-State-Updated-At': db.updatedAt, 'ETag': '"' + db.updatedAt + '"' });
+      }
+      if (path === '/api/dm/request-action' && req.method === 'POST') {
+        // Aceitar/recusar solicitacao de DM (v32): so quem
+        // recebeu decide; grava no servidor p/ sobreviver reload.
+        if (!me) return send(401, { error: 'Faça login para responder à solicitação.' });
+        const conv = (db.state.conversations || []).find(c =>
+          c && c.id === body.conversationId);
+        if (!conv || !(conv.participantIds || []).includes(me.id))
+          return send(404, { error: 'Conversa não encontrada.' });
+        if (conv.requestForUserId && conv.requestForUserId !== me.id)
+          return send(403, { error: 'Só quem recebeu a solicitação pode responder.' });
+        if (!conv.isRequest && !conv.declinedForUserId)
+          return send(200, { ok: true, alreadyAccepted: true });
+        if (body.action === 'accept') {
+          conv.isRequest = false;
+          delete conv.requestForUserId;
+          delete conv.declinedForUserId; delete conv.declinedAt;
+        } else if (body.action === 'decline') {
+          conv.isRequest = true;
+          conv.requestForUserId = me.id;
+          conv.declinedForUserId = me.id;
+          conv.declinedAt = new Date().toISOString();
+        } else return send(400, { error: 'Ação inválida.' });
+        await this.save();
+        return send(200, { ok: true, action: body.action,
+          conversationId: conv.id });
       }
       if (path === '/api/posts' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });

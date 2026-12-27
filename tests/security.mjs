@@ -449,5 +449,77 @@ ok('POST chat Space speakerId falsificado -> forcado',
   api.db.state.spaces.find(s => s.id === 'sp_pub1')
     .chatMessages.find(m => m.id === 'm_pub_spoof').speakerId === idA);
 
+// ---- Solicitacao DM aceita/recusada persiste (v32) ----
+const dmMsg = (id, senderId, text) => ({ id, senderId, text,
+  createdAt: new Date().toISOString() });
+await j('POST', '/api/sync', { conversations: [{
+  id: 'conv_req1', participantIds: [idA, idB],
+  messages: [dmMsg('m_req1', idA, 'oi beto')] }] }, tokA);
+let convReq = api.db.state.conversations.find(c => c.id === 'conv_req1');
+ok('DM nova de um lado so vira solicitacao p/ outro',
+  convReq.isRequest === true && convReq.requestForUserId === idB);
+// remetente nao aceita a propria solicitacao pelo sync
+await j('POST', '/api/sync', { conversations: [{
+  id: 'conv_req1', participantIds: [idA, idB], isRequest: false,
+  messages: [dmMsg('m_req1', idA, 'oi beto')] }] }, tokA);
+convReq = api.db.state.conversations.find(c => c.id === 'conv_req1');
+ok('remetente nao aceita a propria solicitacao',
+  convReq.isRequest === true && convReq.requestForUserId === idB);
+// aceite pelo sync do destinatario (formato do bundle:
+// isRequest=false sem requestForUserId) persiste
+await j('POST', '/api/sync', { conversations: [{
+  id: 'conv_req1', participantIds: [idA, idB], isRequest: false,
+  messages: [dmMsg('m_req1', idA, 'oi beto')] }] }, tokB);
+convReq = api.db.state.conversations.find(c => c.id === 'conv_req1');
+ok('aceitar pelo sync limpa requestForUserId',
+  convReq.isRequest === false && !convReq.requestForUserId);
+// sync velho do remetente nao reverte o aceite
+await j('POST', '/api/sync', { conversations: [{
+  id: 'conv_req1', participantIds: [idA, idB], isRequest: true,
+  requestForUserId: idB,
+  messages: [dmMsg('m_req1', idA, 'oi beto')] }] }, tokA);
+convReq = api.db.state.conversations.find(c => c.id === 'conv_req1');
+ok('aceite nao reverte com sync velho',
+  convReq.isRequest === false && !convReq.requestForUserId);
+// recusar pelo endpoint: some do state de quem recusou
+await j('POST', '/api/sync', { conversations: [{
+  id: 'conv_req2', participantIds: [idA, idC],
+  messages: [dmMsg('m_req2', idA, 'oi cida')] }] }, tokA);
+ok('remetente nao recusa a propria solicitacao -> 403',
+  (await j('POST', '/api/dm/request-action',
+    { conversationId: 'conv_req2', action: 'decline' }, tokA)).status === 403);
+ok('recusar solicitacao -> 200',
+  (await j('POST', '/api/dm/request-action',
+    { conversationId: 'conv_req2', action: 'decline' }, tokC)).status === 200);
+const stateC2 = (await j('GET', '/api/state', undefined, tokC)).data;
+ok('recusada nao volta no state de quem recusou',
+  !stateC2.conversations.some(c => c.id === 'conv_req2'));
+// sync velho do remetente nao ressuscita a recusada
+await j('POST', '/api/sync', { conversations: [{
+  id: 'conv_req2', participantIds: [idA, idC],
+  messages: [dmMsg('m_req2', idA, 'oi cida')] }] }, tokA);
+const stateC3 = (await j('GET', '/api/state', undefined, tokC)).data;
+ok('recusada nao ressuscita com sync velho',
+  !stateC3.conversations.some(c => c.id === 'conv_req2'));
+// mensagem nova reabre como solicitacao
+await j('POST', '/api/sync', { conversations: [{
+  id: 'conv_req2', participantIds: [idA, idC],
+  messages: [dmMsg('m_req2', idA, 'oi cida'),
+    dmMsg('m_req3', idA, 'de novo')] }] }, tokA);
+const stateC4 = (await j('GET', '/api/state', undefined, tokC)).data;
+const convReq2 = stateC4.conversations.find(c => c.id === 'conv_req2');
+ok('mensagem nova reabre solicitacao recusada',
+  !!convReq2 && convReq2.isRequest === true &&
+  convReq2.requestForUserId === idC);
+// aceitar pelo endpoint
+ok('aceitar pelo endpoint -> 200',
+  (await j('POST', '/api/dm/request-action',
+    { conversationId: 'conv_req2', action: 'accept' }, tokC)).status === 200);
+const stateC5 = (await j('GET', '/api/state', undefined, tokC)).data;
+const convReq2b = stateC5.conversations.find(c => c.id === 'conv_req2');
+ok('aceita fica na caixa (sem requestForUserId)',
+  !!convReq2b && convReq2b.isRequest === false &&
+  !convReq2b.requestForUserId);
+
 console.log(`\n${pass} passaram, ${fail} falharam`);
 process.exit(fail ? 1 : 0);
