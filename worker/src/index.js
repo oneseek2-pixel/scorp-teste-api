@@ -73,6 +73,19 @@ const isPremiumActive = (a) => !!a && a.premiumTier === 'premium' &&
   !!a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now();
 // Figurinha ao lado do nome: so Premium ativo expoe; expirado some
 // da saida mas fica guardado e volta ao renovar (igual ao arco).
+// Figurinha do perfil (dono 28/12 04:25): logo do app, estrela
+// ou filiacao a um perfil. Para todos, discreta, no perfil.
+function profileStickerOut(a) {
+  const st = a && a.profileSticker;
+  if (!st || !['logo', 'star', 'affiliate'].includes(st.type))
+    return null;
+  if (st.type === 'affiliate') {
+    const h = String(st.handle || '').replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9_.]{1,30}$/.test(h)) return null;
+    return { type: 'affiliate', handle: h };
+  }
+  return { type: st.type };
+}
 function nameStickerOut(a) {
   if (!isPremiumActive(a) || !a.nameSticker?.url) return null;
   const st = stickerCheck(a.nameSticker.url, a.nameSticker.source);
@@ -193,6 +206,7 @@ const pubUser = (a, viewerId) => ({
   premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   profileRing: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? (a.profileRing || null) : null,
   nameSticker: nameStickerOut(a),
+  profileSticker: profileStickerOut(a),
   fanTeam: a.fanTeam && a.fanTeam.name ? { name: a.fanTeam.name, color: a.fanTeam.color || 'blue' } : null,
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
 });
@@ -1075,7 +1089,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 32, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 33, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1408,6 +1422,30 @@ export class ScorpState {
         me.fanTeam = { name, color };
         this.syncUserIntoState(me); await this.save();
         return send(200, { ok: true, fanTeam: me.fanTeam });
+      }
+      if (path === '/api/profile/sticker' &&
+          (req.method === 'POST' || req.method === 'DELETE')) {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (req.method === 'DELETE' || !body.type) {
+          me.profileSticker = null;
+          this.syncUserIntoState(me); await this.save();
+          return send(200, { ok: true, profileSticker: null });
+        }
+        const type = String(body.type);
+        if (!['logo', 'star', 'affiliate'].includes(type))
+          return send(400, { error: 'Figurinha inválida.' });
+        if (type === 'affiliate') {
+          const h = String(body.handle || '').replace(/^@/, '')
+            .trim().toLowerCase();
+          if (!/^[a-z0-9_.]{1,30}$/.test(h))
+            return send(400, { error: 'Informe o @ do perfil afiliado.' });
+          if (h === String(me.username || '').toLowerCase())
+            return send(400, { error: 'A filiação é a outro perfil.' });
+          me.profileSticker = { type, handle: h };
+        } else me.profileSticker = { type };
+        this.syncUserIntoState(me); await this.save();
+        return send(200, { ok: true,
+          profileSticker: profileStickerOut(me) });
       }
       if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
       if (path === '/api/premium/redeem' && req.method === 'POST') {
@@ -2119,6 +2157,7 @@ export class ScorpState {
               handle: a ? a.username : '',
               nickname: m.nickname || null,
               nameSticker: nameStickerOut(a),
+              profileSticker: profileStickerOut(a),
               fanTeam: a && a.fanTeam && a.fanTeam.name ? { name: a.fanTeam.name, color: a.fanTeam.color || 'blue' } : null,
               avatarUrl: a ? (a.avatar || './assets/default_avatar.svg') : './assets/default_avatar.svg',
               role: m.role };
