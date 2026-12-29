@@ -97,6 +97,16 @@ const RESERVED_USERNAMES = ['admin', 'suporte', 'oficial', 'muforce',
   'scorp', 'oscix', 'italo'];
 const isReservedUsername = (u) =>
   RESERVED_USERNAMES.includes(String(u || '').toLowerCase());
+// v35: contas descartaveis de prova/QA conhecidas (padroes reais
+// criados pelas frentes de teste desde o zero de 26/12). So estes
+// formatos somem do feed/sugestoes de usuario real; @scorp,
+// @italoyy, @italoo e qualquer @ comum nunca casam. Nada e apagado:
+// a propria conta de prova continua vendo tudo, e quem segue uma
+// conta de prova continua vendo o perfil dela (botao Seguir nao
+// quebra) — so os posts dela saem do feed de quem nao e prova.
+const DISPOSABLE_HANDLE = /^(prova\d|prova_|provaapk|provaconfete|provadm|provaesq|provafig|provamodal|provanav|provaonda|provaou|qa\d|qa_|qaa2|qab2|qaf7|testeapp$|teste\d|teste_)/;
+const isDisposableHandle = (u) =>
+  DISPOSABLE_HANDLE.test(String(u || '').toLowerCase());
 // Nascimento: valida 18+ e devolve SO o ano (nunca guardar a data
 // completa). {ok,birthYear} ou {ok:false,status,error}.
 function birthDateCheck(value) {
@@ -257,6 +267,7 @@ export class ScorpState {
     db.state = { ...emptyState(), ...(db.state || {}) };
     db.accounts = db.accounts || []; db.sessions = db.sessions || {}; db.uploads = db.uploads || {};
     db.reports = db.reports || []; db.appeals = db.appeals || [];
+    db.edgeMeta = db.edgeMeta || {}; // v35: versao por like/follow
     db.tickets = db.tickets || []; db.lgpdRequests = db.lgpdRequests || [];
     db.apiKeys = db.apiKeys || []; db.userMeta = db.userMeta || {};
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
@@ -757,8 +768,40 @@ export class ScorpState {
       if (myId && k.endsWith(':' + myId))
         cleared[k.slice(0, -(myId.length + 1))] = v;
     }
+    /* v35: prova/QA fora do feed e das sugestoes de quem nao e
+       prova (incl. anonimo). Usuario de prova so continua na
+       lista de quem o segue ou tem DM com ele (perfil/botao
+       Seguir nao quebram); post de prova nao vai p/ feed de
+       usuario real nem seguindo. Nada e apagado no banco. */
+    const viewerDisposable = !!me && isDisposableHandle(me.username);
+    const myFollowing = (st.followEdges && st.followEdges[myId]) || [];
+    const dmPartnerIds = new Set();
+    for (const c of st.conversations || [])
+      if (c && Array.isArray(c.participantIds) &&
+          c.participantIds.includes(myId))
+        for (const id of c.participantIds) dmPartnerIds.add(id);
+    const handleById = new Map((st.users || []).map(u =>
+      [u && u.id, u && u.username]));
+    for (const a of this.db.accounts || [])
+      if (!handleById.has(a.id)) handleById.set(a.id, a.username);
+    const userVisible = (u) => !!u && (viewerDisposable ||
+      u.id === myId || !isDisposableHandle(u.username) ||
+      myFollowing.includes(u.id) || dmPartnerIds.has(u.id));
+    const visibleIds = new Set((st.users || [])
+      .filter(userVisible).map(u => u.id));
+    const followEdgesOut = {};
+    for (const [src, targets] of Object.entries(st.followEdges || {})) {
+      if (!Array.isArray(targets)) continue;
+      if (src === myId) { followEdgesOut[src] = targets; continue; }
+      if (!viewerDisposable && !visibleIds.has(src)) continue;
+      followEdgesOut[src] = viewerDisposable ? targets
+        : targets.filter(id => visibleIds.has(id));
+    }
     return { ...st,
-      posts: (st.posts || []).filter(x => this.canSeePost(x, myId))
+      followEdges: followEdgesOut,
+      posts: (st.posts || []).filter(x => this.canSeePost(x, myId) &&
+          (viewerDisposable || x.authorId === myId ||
+           !isDisposableHandle(handleById.get(x.authorId))))
         .map(x => this.postForViewer(x, myId)),
       communities: (st.communities || []).filter(c => c &&
         (!this.communityIsPrivate(c) ||
@@ -778,7 +821,7 @@ export class ScorpState {
       recentSearches: myLists.recentSearches,
       followingIds: (st.followEdges && st.followEdges[myId]) || [],
       clearedConversations: cleared,
-      users: (st.users || []).map(u => {
+      users: (st.users || []).filter(userVisible).map(u => {
         if (!u || u.id === myId) return u;
         const copy = { ...u, email: '', birthDate: '' };
         delete copy.premiumRedeemedToken;
@@ -846,8 +889,32 @@ export class ScorpState {
      so nos campos de interacao; autor/conteudo sao imutaveis para
      quem nao e o autor. Oscix responde via watcher do cliente:
      excecao estreita, so resposta marcada a post existente. */
+  /* v35 anti-oscilacao (video do dono 23:53: like 1->2->1,
+     Seguir->Deixar->Seguindo): cada aresta like/follow guarda
+     {active, at} da ultima mudanca aceita. Sync cujo snapshot
+     nasceu ANTES dessa mudanca (__baseUpdatedAt carimbado pelo
+     shim = ultimo X-State-Updated-At que aquela aba viu) nao
+     desfaz a aresta: era aba/sessao velha reenviando o estado
+     inteiro sem o like/follow novo, e a aba fresca re-adicionava
+     no sync seguinte. Sync sem base (APK antigo) segue o
+     comportamento anterior, mas registra a versao. */
+  edgeApply(key, desired, current, baseMs) {
+    if (desired === current) return current;
+    const meta = (this.db.edgeMeta || {})[key];
+    if (meta && baseMs && baseMs < meta.at && meta.active === current)
+      return current; // snapshot velho: nao reverte o confirmado
+    this.db.edgeMeta = this.db.edgeMeta || {};
+    this.db.edgeMeta[key] = { active: desired, at: Date.now() };
+    const keys = Object.keys(this.db.edgeMeta);
+    if (keys.length > 20000)
+      for (const k of keys.slice(0, keys.length - 20000))
+        delete this.db.edgeMeta[k];
+    return desired;
+  }
   mergeSync(body, me) {
     const db = this.db, s = db.state, myId = me ? me.id : '';
+    let baseMs = Date.parse(body.__baseUpdatedAt || '') || 0;
+    if (baseMs > Date.now()) baseMs = Date.now();
     const oscix = db.accounts.find(a => a.username.toLowerCase() === 'oscix');
     const INTERACT = ['likes','likedBy','likeCount','reposts','repostedBy',
       'repostCount','bookmarks','bookmarkedBy','bookmarkCount','views',
@@ -884,41 +951,61 @@ export class ScorpState {
               (s.posts || []).some(x => x.id === (clean.oscixReplyTo || clean.agentReplyTo));
             if (clean.authorId !== myId && !isOscixReply) continue;
             map.set(item.id, clean);
-          } else if (prev.authorId === myId) {
-            map.set(item.id, { ...prev, ...clean, authorId: prev.authorId });
           } else {
-            const next = { ...prev };
-            for (const f of INTERACT) if (f in clean) next[f] = clean[f];
-            /* Interacao e por usuario: cliente com estado velho
-               nao apaga like/repost/bookmark/view dos outros
-               (like congelado/revertido). So a propria entrada
-               entra ou sai; contador nasce do array. */
-            const ARR = [['likedByUserIds','likesCount'],
-              ['dislikedByUserIds','dislikesCount'],
-              ['repostedByUserIds','repostsCount'],
-              ['bookmarkedByUserIds','bookmarksCount'],
-              ['viewedByUserIds','viewsCount']];
-            for (const [f, count] of ARR) {
+            /* v35: autor tambem nao sobrescreve interacao com
+               snapshot velho (era { ...prev, ...clean }: sync
+               velho do proprio autor apagava like dos outros e
+               o dele, contador oscilava). Conteudo so do autor;
+               interacao e por usuario p/ todo mundo: so a
+               propria entrada entra/sai, com guarda anti-velho
+               (edgeApply), contador nasce do array. */
+            const isAuthor = prev.authorId === myId;
+            const next = isAuthor
+              ? { ...prev, ...clean, authorId: prev.authorId }
+              : { ...prev };
+            if (!isAuthor)
+              for (const f of INTERACT) if (f in clean) next[f] = clean[f];
+            const ARR = [['likedByUserIds','likesCount','like'],
+              ['dislikedByUserIds','dislikesCount','dislike'],
+              ['repostedByUserIds','repostsCount','repost'],
+              ['bookmarkedByUserIds','bookmarksCount','bookmark'],
+              ['viewedByUserIds','viewsCount','view']];
+            for (const [f, count, kind] of ARR) {
               if (!Array.isArray(clean[f]) &&
                   !Array.isArray(prev[f])) continue;
               const set = new Set(Array.isArray(prev[f])
                 ? prev[f] : []);
-              if (Array.isArray(clean[f])) {
-                if (clean[f].includes(myId)) set.add(myId);
-                else if (f !== 'viewedByUserIds') set.delete(myId);
+              if (Array.isArray(clean[f]) && myId) {
+                const desired = clean[f].includes(myId);
+                const applied = f === 'viewedByUserIds'
+                  ? (desired || set.has(myId))
+                  : this.edgeApply(kind + ':' + item.id + ':' + myId,
+                      desired, set.has(myId), baseMs);
+                if (applied) set.add(myId); else set.delete(myId);
               }
               next[f] = [...set];
               next[count] = next[f].length;
             }
+            /* Campos legados acompanham o contador derivado,
+               nunca o snapshot velho. */
+            for (const [legacy, count] of [['likes','likesCount'],
+                ['likeCount','likesCount'], ['reposts','repostsCount'],
+                ['repostCount','repostsCount'],
+                ['bookmarks','bookmarksCount'],
+                ['bookmarkCount','bookmarksCount'],
+                ['views','viewsCount'], ['viewCount','viewsCount']])
+              if (legacy in next && typeof next[count] === 'number')
+                next[legacy] = next[count];
             delete next.likedByMe; delete next.dislikedByMe;
             delete next.repostedByMe; delete next.bookmarkedByMe;
-            if (prev.poll) next.poll = prev.poll;
+            if (!isAuthor && prev.poll) next.poll = prev.poll;
             if (Array.isArray(clean.comments)) {
               const known = new Map((prev.comments || []).map(x => [x.id, x]));
               for (const cm of clean.comments)
                 if (cm && cm.id && (known.has(cm.id) || cm.authorId === myId))
                   known.set(cm.id, known.get(cm.id) || cm);
               next.comments = [...known.values()];
+              next.repliesCount = next.comments.length;
             }
             map.set(item.id, next);
           }
@@ -1159,9 +1246,22 @@ export class ScorpState {
       }
       s[c] = [...map.values()];
     }
-    if (body.followEdges && typeof body.followEdges === 'object' &&
-        Array.isArray(body.followEdges[myId]))
-      s.followEdges = { ...s.followEdges, [myId]: body.followEdges[myId] };
+    if (myId && body.followEdges && typeof body.followEdges === 'object' &&
+        Array.isArray(body.followEdges[myId])) {
+      /* v35: seguir nao e mais substituicao cega da lista —
+         snapshot velho (sem o follow novo) desfazia o Seguir e
+         a aba fresca re-seguia. Por alvo, com guarda anti-velho. */
+      const prevSet = new Set((s.followEdges && s.followEdges[myId]) || []);
+      const desiredSet = new Set(body.followEdges[myId]
+        .filter(id => typeof id === 'string' && id && id !== myId));
+      const out = new Set(prevSet);
+      for (const target of new Set([...prevSet, ...desiredSet])) {
+        const applied = this.edgeApply('follow:' + myId + ':' + target,
+          desiredSet.has(target), prevSet.has(target), baseMs);
+        if (applied) out.add(target); else out.delete(target);
+      }
+      s.followEdges = { ...s.followEdges, [myId]: [...out] };
+    }
     const ownPost = id => (s.posts || []).some(x => x.id === id && x.authorId === myId);
     const ownSpace = id => (s.spaces || []).some(x => x.id === id && x.hostId === myId);
     const ownList = id => (s.lists || []).some(x =>
@@ -1268,7 +1368,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 34, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 35, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1399,8 +1499,17 @@ export class ScorpState {
           return send(400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
         Object.assign(me, await hashPw(String(body.newPassword))); await this.save({ bump: false }); return send(200, { ok: true });
       }
-      if (path === '/api/users/directory')
-        return send(200, { users: db.accounts.map(pubUser) });
+      if (path === '/api/users/directory') {
+        /* v35: sugestoes sem conta de prova p/ usuario real. */
+        const viewerDisposable = !!me && isDisposableHandle(me.username);
+        const myFollowing = (me && db.state.followEdges &&
+          db.state.followEdges[me.id]) || [];
+        return send(200, { users: db.accounts
+          .filter(a => viewerDisposable || (me && a.id === me.id) ||
+            !isDisposableHandle(a.username) ||
+            myFollowing.includes(a.id))
+          .map(a => pubUser(a)) });
+      }
       const byHandle = /^\/api\/users\/by-handle\/(.+)$/.exec(path);
       if (byHandle) {
         const a = db.accounts.find(x => x.username.toLowerCase() === decodeURIComponent(byHandle[1]).replace(/^@/, '').toLowerCase());
@@ -1479,12 +1588,23 @@ export class ScorpState {
           return send(400, { error: 'Perfil inválido.' });
         db.state.followEdges = db.state.followEdges || {};
         const cur = new Set(db.state.followEdges[me.id] || []);
-        if (cur.has(target.id)) cur.delete(target.id);
-        else cur.add(target.id);
+        /* v35 idempotente: {following:true|false} fixa o estado
+           (repetir nao desfaz); sem o campo, toggle legado.
+           Resposta autoritativa com updatedAt. */
+        const desired = typeof body.following === 'boolean'
+          ? body.following : !cur.has(target.id);
+        const changed = desired !== cur.has(target.id);
+        if (desired) cur.add(target.id); else cur.delete(target.id);
         db.state.followEdges[me.id] = [...cur];
-        await this.save();
-        return send(200, { ok: true,
-          following: cur.has(target.id) });
+        if (changed) {
+          db.edgeMeta = db.edgeMeta || {};
+          db.edgeMeta['follow:' + me.id + ':' + target.id] =
+            { active: desired, at: Date.now() };
+          await this.save();
+        }
+        return send(200, { ok: true, following: cur.has(target.id),
+          userId: target.id, updatedAt: db.updatedAt },
+          { 'X-State-Updated-At': db.updatedAt });
       }
       if (path === '/api/ads' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para anunciar.' });
@@ -1513,6 +1633,41 @@ export class ScorpState {
         db.state.posts = [post, ...(db.state.posts || [])];
         await this.save();
         return send(201, { ok: true, post });
+      }
+      /* v35: like/dislike/repost/bookmark idempotente e
+         autoritativo. {kind, active:boolean} fixa a propria
+         entrada; repetir a mesma chamada nao desfaz (toggle
+         cego + retry era caminho p/ o coracao oscilar). */
+      const interact = /^\/api\/posts\/(.+)\/interact$/.exec(path);
+      if (interact && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Faça login para interagir.' });
+        const KINDS = { like: ['likedByUserIds', 'likesCount'],
+          dislike: ['dislikedByUserIds', 'dislikesCount'],
+          repost: ['repostedByUserIds', 'repostsCount'],
+          bookmark: ['bookmarkedByUserIds', 'bookmarksCount'] };
+        const spec = KINDS[String(body.kind || '')];
+        if (!spec || typeof body.active !== 'boolean')
+          return send(400, { error: 'Informe kind (like/dislike/repost/bookmark) e active (true/false).' });
+        const post = (db.state.posts || []).find(x =>
+          x.id === decodeURIComponent(interact[1]));
+        if (!post || !this.canSeePost(post, me.id))
+          return send(404, { error: 'Post não encontrado.' });
+        const [field, count] = spec;
+        const set = new Set(Array.isArray(post[field]) ? post[field] : []);
+        const changed = body.active !== set.has(me.id);
+        if (body.active) set.add(me.id); else set.delete(me.id);
+        post[field] = [...set];
+        post[count] = post[field].length;
+        if (changed) {
+          db.edgeMeta = db.edgeMeta || {};
+          db.edgeMeta[body.kind + ':' + post.id + ':' + me.id] =
+            { active: body.active, at: Date.now() };
+          await this.save();
+        }
+        return send(200, { ok: true, postId: post.id, kind: body.kind,
+          active: set.has(me.id), count: post[count],
+          updatedAt: db.updatedAt },
+          { 'X-State-Updated-At': db.updatedAt });
       }
       const postId = /^\/api\/posts\/(.+)$/.exec(path);
       if (postId && req.method === 'GET') {
