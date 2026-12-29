@@ -184,7 +184,7 @@ try {
   fs.rmSync(DATA_FILE, { force: true });
   proc = startServer();
   const h2 = await waitHealth(proc);
-  ok('após restart: health persistent + contas voltaram', h2.persistent === true && h2.users === 2,
+  ok('após restart: health persistent + contas voltaram (2 + 41 oficiais v39)', h2.persistent === true && h2.users === 43,
     JSON.stringify(h2));
   const login2 = await j('POST', '/api/auth/login', { identifier: 'ana_teste', password: 'segredo1' });
   ok('após restart: login na mesma conta', login2.status === 200);

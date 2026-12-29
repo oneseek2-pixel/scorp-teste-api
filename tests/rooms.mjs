@@ -39,7 +39,7 @@ const j = async (method, p, body, token) => {
 };
 
 const h = await j('GET', '/api/health');
-ok('health version=38 epoch', h.data.version === 38 && h.data.epoch === '20261226zero', JSON.stringify(h.data));
+ok('health version=39 epoch', h.data.version === 39 && h.data.epoch === '20261226zero', JSON.stringify(h.data));
 
 const regA = await j('POST', '/api/auth/register',
   { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1', birthDate: '1990-05-01' });
@@ -312,13 +312,10 @@ ok('busca de membros filtra', buscaM.data.members.length === 1 &&
 ok('apagar sala de foto (limpeza)', (await j('DELETE', '/api/rooms/' + fsId, undefined, tokA)).status === 200);
 
 // ---- canal Scorp dourado / nome reservado ----
-// @scorp e reservado no cadastro (409): a conta oficial ja existe
-// em producao, entao o harness semeia a conta + sessao direto.
-api.db.accounts.push({ id: 'u_oficial_sala', name: 'Scorp',
-  username: 'scorp', email: 'oficial@sala.dev', bio: '', avatar: '',
-  banner: '', location: '', website: '' });
-api.syncUserIntoState(api.db.accounts.find(a => a.id === 'u_oficial_sala'));
-const tokOf = await api.newSession('u_oficial_sala');
+// v39: a conta oficial e @s (criada pela migracao, travada); o
+// harness semeia so a sessao direto nela p/ exercitar o canal.
+const oficialSala = api.db.accounts.find(a => a.username === 's');
+const tokOf = await api.newSession(oficialSala.id);
 const canalScorp = await j('POST', '/api/rooms',
   { kind: 'channel', name: 'Scorp', handle: 'scorp' }, tokOf);
 ok('canal oficial Scorp nasce dourado', canalScorp.status === 201 &&

@@ -100,21 +100,271 @@ const save = () => { db.updatedAt = new Date().toISOString();
 
 const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) =>
   ({ salt, hash: crypto.scryptSync(pw, salt, 64).toString('hex') });
-const checkPw = (pw, a) => { try { return crypto.timingSafeEqual(
+const randomHex = (n) => crypto.randomBytes(n).toString('hex');
+const checkPw = (pw, a) => { if (!a || a.pwAlgo === 'locked-official') return false;
+  try { return crypto.timingSafeEqual(
   Buffer.from(crypto.scryptSync(pw, a.salt, 64).toString('hex')), Buffer.from(a.hash)); }
   catch { return false; } };
+// v39 (dono 29/12 20:37): contas OFICIAIS da Scorp, assumidas como
+// oficiais (nome/bio claros, nada de fingir pessoa). @s e a conta
+// principal (logo no avatar, banner preto, selo dourado); @scorp e
+// apagada e suas referencias (posts, seguidores, canal Scorp
+// Atualizacoes, salas) migram para @s. +10 por pais (sem EUA) e
+// +30 por tema, todas douradas, afiliadas ao @s (profileSticker
+// affiliate + affiliatedTo) e seguindo @s/@italo/@empresas; @s
+// segue @italo/@empresas. Contas travadas: pwAlgo locked-official
+// com hash aleatorio nao registrado (checkPw sempre false), sem
+// login utilizavel e sem senha conhecida/registrada. Sem posts
+// novos (nao poluir o feed). Migracao idempotente no load.
+const OFFICIAL_LOGO_URL = 'https://scorp-teste.pages.dev/assets/logo.svg';
+const OFFICIAL_BANNER_BLACK = 'data:image/svg+xml;utf8,' +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" ' +
+    'width="1500" height="500"><rect width="1500" height="500" ' +
+    'fill="#000000"/></svg>');
+const OFFICIAL_ACCOUNTS = [
+  ['s', 'Scorp', 'Conta oficial da Scorp.', ''],
+  ['scorpbrasil', 'Scorp Brasil', 'Conta oficial da Scorp no Brasil.', 'Brasil'],
+  ['scorpchina', 'Scorp 中国', 'Scorp 中国官方账号。', '中国'],
+  ['scorprussia', 'Scorp Россия', 'Официальный аккаунт Scorp в России.', 'Россия'],
+  ['scorpargentina', 'Scorp Argentina', 'Cuenta oficial de Scorp en Argentina.', 'Argentina'],
+  ['scorpmexico', 'Scorp México', 'Cuenta oficial de Scorp en México.', 'México'],
+  ['scorpcolombia', 'Scorp Colombia', 'Cuenta oficial de Scorp en Colombia.', 'Colombia'],
+  ['scorpchile', 'Scorp Chile', 'Cuenta oficial de Scorp en Chile.', 'Chile'],
+  ['scorpperu', 'Scorp Perú', 'Cuenta oficial de Scorp en Perú.', 'Perú'],
+  ['scorpuruguai', 'Scorp Uruguay', 'Cuenta oficial de Scorp en Uruguay.', 'Uruguay'],
+  ['scorpparaguai', 'Scorp Paraguay', 'Cuenta oficial de Scorp en Paraguay.', 'Paraguay'],
+  ['scorpcreator', 'Scorp Creator', 'Conta oficial da Scorp para criadores.', ''],
+  ['scorpnoticias', 'Scorp Notícias', 'Notícias e novidades oficiais da Scorp.', ''],
+  ['scorpesportes', 'Scorp Esportes', 'Conta oficial da Scorp sobre esportes.', ''],
+  ['scorpmusica', 'Scorp Música', 'Conta oficial da Scorp sobre música.', ''],
+  ['scorpgames', 'Scorp Games', 'Conta oficial da Scorp sobre games.', ''],
+  ['scorptech', 'Scorp Tech', 'Tecnologia e produto: conta oficial da Scorp.', ''],
+  ['scorpcinema', 'Scorp Cinema', 'Conta oficial da Scorp sobre cinema.', ''],
+  ['scorpmemes', 'Scorp Memes', 'Memes oficiais da Scorp.', ''],
+  ['scorplive', 'Scorp Live', 'Ao vivo na Scorp: conta oficial.', ''],
+  ['scorpclips', 'Scorp Clips', 'Clipes oficiais da Scorp.', ''],
+  ['scorpartigos', 'Scorp Artigos', 'Artigos oficiais da Scorp.', ''],
+  ['scorpcomunidades', 'Scorp Comunidades', 'Comunidades oficiais da Scorp.', ''],
+  ['scorpspaces', 'Scorp Spaces', 'Spaces oficiais da Scorp.', ''],
+  ['scorppremium', 'Scorp Premium', 'Scorp Premium: conta oficial.', ''],
+  ['scorpads', 'Scorp Ads', 'Anúncios na Scorp: conta oficial para empresas.', ''],
+  ['scorpsuporte', 'Scorp Suporte', 'Suporte oficial da Scorp.', ''],
+  ['scorpajuda', 'Scorp Ajuda', 'Central de ajuda oficial da Scorp.', ''],
+  ['scorpseguranca', 'Scorp Segurança', 'Segurança e privacidade: conta oficial da Scorp.', ''],
+  ['scorpdesenvolvedores', 'Scorp Desenvolvedores', 'Conta oficial da Scorp para desenvolvedores.', ''],
+  ['scorpdesign', 'Scorp Design', 'Design da Scorp: conta oficial.', ''],
+  ['scorpfutebol', 'Scorp Futebol', 'Conta oficial da Scorp sobre futebol.', ''],
+  ['scorpanime', 'Scorp Anime', 'Conta oficial da Scorp sobre anime.', ''],
+  ['scorpseries', 'Scorp Séries', 'Conta oficial da Scorp sobre séries.', ''],
+  ['scorppodcasts', 'Scorp Podcasts', 'Podcasts oficiais da Scorp.', ''],
+  ['scorpmoda', 'Scorp Moda', 'Conta oficial da Scorp sobre moda.', ''],
+  ['scorpculinaria', 'Scorp Culinária', 'Conta oficial da Scorp sobre culinária.', ''],
+  ['scorpviagens', 'Scorp Viagens', 'Conta oficial da Scorp sobre viagens.', ''],
+  ['scorpfotografia', 'Scorp Fotografia', 'Conta oficial da Scorp sobre fotografia.', ''],
+  ['scorpartes', 'Scorp Artes', 'Conta oficial da Scorp sobre artes.', ''],
+  ['scorpcultura', 'Scorp Cultura', 'Conta oficial da Scorp sobre cultura.', ''],
+];
+const RESERVED_USERNAMES = ['admin', 'suporte', 'oficial', 'muforce',
+  'scorp', 'oscix', 'italo', 'empresas',
+  ...OFFICIAL_ACCOUNTS.map(([h]) => h)];
+const isReservedUsername = (u) =>
+  RESERVED_USERNAMES.includes(String(u || '').toLowerCase());
+// Troca referencias oldId -> newId em profundidade (posts, follows,
+// conversas, salas...), incluindo chaves e chaves "conv:<id>".
+// Arrays de ids nao duplicam o newId. Retorna se mudou algo.
+function replaceIdDeep(value, oldId, newId, seen = new Set()) {
+  if (!value || typeof value !== 'object' || seen.has(value)) return false;
+  seen.add(value);
+  let changed = false;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (value[i] === oldId) { value[i] = newId; changed = true; }
+      else if (replaceIdDeep(value[i], oldId, newId, seen)) changed = true;
+    }
+    if (changed) {
+      let keptNew = false;
+      for (let i = value.length - 1; i >= 0; i--) {
+        if (value[i] !== newId) continue;
+        if (keptNew) value.splice(i, 1); else keptNew = true;
+      }
+    }
+    return changed;
+  }
+  for (const k of Object.keys(value)) {
+    const nk = k === oldId ? newId
+      : k.endsWith(':' + oldId) ? k.slice(0, -oldId.length) + newId : k;
+    if (nk !== k) {
+      if (!(nk in value)) value[nk] = value[k];
+      delete value[k]; changed = true;
+      if (replaceIdDeep(value[nk], oldId, newId, seen)) changed = true;
+    } else if (value[k] === oldId) { value[k] = newId; changed = true; }
+    else if (replaceIdDeep(value[k], oldId, newId, seen)) changed = true;
+  }
+  return changed;
+}
+function dedupeMembersById(list, idOf, rankOf) {
+  if (!Array.isArray(list)) return false;
+  const best = new Map(); let changed = false;
+  for (const m of list) {
+    const id = m && idOf(m); if (!id) continue;
+    if (!best.has(id)) best.set(id, m);
+    else { changed = true;
+      if (rankOf(m) < rankOf(best.get(id))) best.set(id, m); }
+  }
+  if (!changed) return false;
+  const kept = new Set(best.values());
+  for (let i = list.length - 1; i >= 0; i--)
+    if (list[i] && idOf(list[i]) && !kept.has(list[i])) list.splice(i, 1);
+  return true;
+}
+function applyOfficialAccounts(db) {
+  let changed = false;
+  db.accounts = db.accounts || [];
+  if (!db.state || typeof db.state !== 'object') db.state = emptyState();
+  const byHandle = new Map(db.accounts.map(a =>
+    [String(a.username || '').toLowerCase(), a]));
+  const officials = [];
+  for (const [handle, name, bio, location] of OFFICIAL_ACCOUNTS) {
+    let a = byHandle.get(handle);
+    // Handle ja tomado por conta alheia (sem marca oficial): nao
+    // sequestrar nem travar conta de terceiro; fica p/ ajuste manual.
+    if (a && !a.officialScorp && a.id !== 'u_official_' + handle) {
+      officials.push(null); continue;
+    }
+    if (!a) {
+      a = { id: 'u_official_' + handle, username: handle, email: '',
+        createdAt: new Date().toISOString(), publicKeyJwk: null,
+        salt: randomHex(16), hash: randomHex(32),
+        pwAlgo: 'locked-official' };
+      db.accounts.push(a); byHandle.set(handle, a); changed = true;
+    }
+    const desired = { username: handle, name, bio, location,
+      avatar: OFFICIAL_LOGO_URL, banner: OFFICIAL_BANNER_BLACK,
+      bannerColor: '#000000', website: 'https://scorp-teste.pages.dev',
+      verifiedKind: 'gold', officialScorp: true,
+      affiliatedTo: handle === 's' ? null : 's',
+      profileSticker: handle === 's' ? { type: 'logo' }
+        : { type: 'affiliate', handle: 's' } };
+    for (const [k, v] of Object.entries(desired))
+      if (JSON.stringify(a[k]) !== JSON.stringify(v)) {
+        a[k] = v; changed = true; }
+    if (a.pwAlgo !== 'locked-official') {
+      a.pwAlgo = 'locked-official';
+      a.salt = randomHex(16); a.hash = randomHex(32); changed = true;
+    }
+    officials.push(a);
+  }
+  const s = officials[0];
+  if (!s) return changed;
+  // Apaga @scorp migrando referencias p/ @s (posts/seguidores/canal
+  // nao somem). Tombstone guarda o id antigo p/ salas/mensagens de
+  // sala (storage separado/lazy) e p/ sync velho nao ressuscitar.
+  const old = db.accounts.find(a =>
+    String(a.username || '').toLowerCase() === 'scorp');
+  if (old && old.id !== s.id) {
+    db.deletedOfficialScorpId = old.id;
+    db.accounts = db.accounts.filter(a => a.id !== old.id);
+    db.sessions = db.sessions || {};
+    for (const k of Object.keys(db.sessions)) {
+      const v = db.sessions[k];
+      if ((typeof v === 'string' ? v : v?.userId) === old.id)
+        delete db.sessions[k];
+    }
+    if (Array.isArray(db.apiKeys))
+      db.apiKeys = db.apiKeys.filter(k => k.userId !== old.id);
+    changed = true;
+  }
+  const tomb = db.deletedOfficialScorpId;
+  if (tomb && tomb !== s.id) {
+    if (Array.isArray(db.state.users)) {
+      const before = db.state.users.length;
+      db.state.users = db.state.users.filter(u =>
+        u && u.id !== tomb &&
+        !(String(u.username || '').toLowerCase() === 'scorp' &&
+          u.id !== s.id));
+      if (db.state.users.length !== before) changed = true;
+    }
+    if (replaceIdDeep(db.state, tomb, s.id)) changed = true;
+    for (const obj of [db.edgeMeta, db.userLists, db.userPrefs,
+        db.userSettings, db.adCredits, db.affiliateApprovals])
+      if (obj && replaceIdDeep(obj, tomb, s.id)) changed = true;
+    const roleRank = (r) => ({ owner: 0, admin: 1, moderator: 2,
+      member: 3 })[r] ?? 4;
+    for (const c of db.state.communities || [])
+      if (dedupeMembersById(c.members, m => m.id || m.userId,
+        m => roleRank(m.role))) changed = true;
+    for (const sp of db.state.spaces || [])
+      if (dedupeMembersById(sp.participants, m => m.userId || m.id,
+        m => roleRank(m.role))) changed = true;
+  }
+  // Seguir: oficiais -> @s/@italo/@empresas; @s -> @italo/@empresas.
+  const targets = [s,
+    byHandle.get('italo'), byHandle.get('empresas')].filter(Boolean);
+  db.state.followEdges = db.state.followEdges || {};
+  for (const a of officials) {
+    if (!a) continue;
+    const want = targets.filter(t => t.id !== a.id).map(t => t.id);
+    const cur = Array.isArray(db.state.followEdges[a.id])
+      ? db.state.followEdges[a.id] : [];
+    const next = [...new Set([...cur.filter(id => id !== a.id), ...want])];
+    if (JSON.stringify(next) !== JSON.stringify(cur)) {
+      db.state.followEdges[a.id] = next; changed = true; }
+  }
+  // Consentimento da afiliacao: o @s aprova as oficiais (figurinha
+  // affiliate so expoe com aprovacao no modelo existente).
+  db.affiliateApprovals = db.affiliateApprovals || {};
+  const approved = new Set(db.affiliateApprovals[s.id] || []);
+  const beforeApproved = approved.size;
+  for (const a of officials) if (a && a.id !== s.id) approved.add(a.id);
+  if (approved.size !== beforeApproved ||
+      !Array.isArray(db.affiliateApprovals[s.id])) {
+    db.affiliateApprovals[s.id] = [...approved]; changed = true; }
+  return changed;
+}
+// Salas (canal Scorp Atualizacoes): dono/membros do @scorp apagado
+// passam p/ @s; canal nao e apagado. Idempotente.
+function applyOfficialRooms(db, roomsData) {
+  const tomb = db && db.deletedOfficialScorpId;
+  if (!tomb || !roomsData || !Array.isArray(roomsData.rooms)) return false;
+  const s = (db.accounts || []).find(a =>
+    String(a.username || '').toLowerCase() === 's');
+  if (!s || tomb === s.id) return false;
+  let changed = replaceIdDeep(roomsData, tomb, s.id);
+  const roleRank = (r) => ({ owner: 0, admin: 1, moderator: 2,
+    member: 3 })[r] ?? 4;
+  for (const room of roomsData.rooms)
+    if (dedupeMembersById(room.members, m => m.id,
+      m => roleRank(m.role))) changed = true;
+  return changed;
+}
 // @empresas = empresa verificada (dourado), gravado na conta.
 for (const a of db.accounts)
   if (String(a.username||'').toLowerCase()==='empresas') a.verifiedKind='gold';
+// v39: oficiais/@s, @scorp apagado migrando referencias (salas em
+// ensureRooms, abaixo). Persistencia na subida via saveQuiet apos
+// ensureRooms; aqui so o banco em memoria.
+const officialAccountsChanged = applyOfficialAccounts(db);
 const verifiedOut = (a) => {
   const u=String(a?.username||'').toLowerCase();
-  if (a?.verifiedKind==='gold'||['empresas','scorp','oscix'].includes(u)) return 'gold';
+  if (a?.verifiedKind==='gold'||a?.officialScorp||['s','empresas','oscix'].includes(u)) return 'gold';
   if (a?.verifiedKind==='white') return 'white';
   return (a?.premiumTier==='premium'&&a.premiumExpiresAt&&Date.parse(a.premiumExpiresAt)>Date.now())?'blue':'none';
+};
+const profileStickerOut = (a) => {
+  const st = a && a.profileSticker;
+  if (!st || !['logo', 'star', 'affiliate'].includes(st.type)) return null;
+  if (st.type === 'affiliate') {
+    if (st.pending) return null;
+    const h = String(st.handle || '').replace(/^@/, '').toLowerCase();
+    return /^[a-z0-9_.]{1,30}$/.test(h) ? { type: 'affiliate', handle: h } : null;
+  }
+  return { type: st.type };
 };
 const pubUser = (a) => ({
   id: a.id, name: a.name, username: a.username, email: a.email, phone: '',
   bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
+  bannerColor: a.bannerColor || null, official: a.officialScorp === true,
+  affiliatedTo: a.affiliatedTo || null, profileSticker: profileStickerOut(a),
   location: a.location || '', website: a.website || '', birthDate: a.birthDate || '', joinedDate: 'dezembro de 2026',
   verified: verifiedOut(a), followersCount: 0, followingCount: 0,
   premiumTier: (a.premiumTier==='premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt)>Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
@@ -176,6 +426,9 @@ function mergeSync(body, me) {
         const safe = { ...clean };
         delete safe.verified; delete safe.verifiedKind; delete safe.premiumTier;
         delete safe.premiumExpiresAt; delete safe.isBot;
+        delete safe.affiliatedTo; delete safe.official;
+        delete safe.officialScorp; delete safe.bannerColor;
+        delete safe.profileSticker;
         map.set(item.id, { ...prev, ...safe });
         continue;
       }
@@ -354,8 +607,18 @@ function emitRooms(action, roomId) {
 function ensureRooms() {
   if (!db.rooms || !Array.isArray(db.rooms.rooms)) db.rooms = { rooms: [] };
   if (!db.roomMessages || typeof db.roomMessages !== 'object') db.roomMessages = {};
+  // v39: canal/salas e mensagens do @scorp apagado passam p/ @s.
+  let roomsChanged = applyOfficialRooms(db, db.rooms);
+  const tomb = db.deletedOfficialScorpId;
+  const sAcc = tomb && db.accounts.find(a =>
+    String(a.username || '').toLowerCase() === 's');
+  if (sAcc && tomb !== sAcc.id &&
+      replaceIdDeep(db.roomMessages, tomb, sAcc.id)) roomsChanged = true;
+  if (roomsChanged) saveQuiet();
   return db.rooms;
 }
+ensureRooms(); // transfere o canal ja na subida
+if (officialAccountsChanged) saveQuiet();
 const roomRole = (room, userId) => {
   const m = (room.members || []).find(x => x.id === userId);
   return m ? m.role : null;
@@ -377,9 +640,9 @@ const roomReserved = (name, handle) =>
   String(name || '').toLowerCase().replace(/ø/g, 'o')
     .replace(/[^a-z0-9]/g, '') === 'scorp' ||
   String(handle || '').toLowerCase() === 'scorp';
-const roomOfficial = (user) => !!user &&
-  ['scorp', 'oscix', 'italo', 'italoe']
-    .includes(String(user.username || '').toLowerCase());
+const roomOfficial = (user) => !!user && (user.officialScorp === true ||
+  ['s', 'oscix', 'italo', 'italoe']
+    .includes(String(user.username || '').toLowerCase()));
 function roomPhotoCheck(v) {
   if (v === undefined || v === null || v === '') return { ok: true, value: null };
   const m = /^\/api\/uploads\/([a-f0-9]{20})$/.exec(String(v));
@@ -424,7 +687,7 @@ function roomMessageOut(msg, me) {
     authorAvatar: a ? (a.avatar || './assets/default_avatar.svg') : (msg.authorAvatar || './assets/default_avatar.svg'),
     authorVerified: (() => { const h = String(a ? a.username : (msg.authorHandle || '')).toLowerCase();
       const v = a ? verifiedOut(a)
-        : (['empresas','scorp','oscix'].includes(h) ? 'gold' : 'none');
+        : (['s','empresas','scorp','oscix'].includes(h) ? 'gold' : 'none');
       return v === 'none' ? null : v; })(),
     replyTo: msg.replyTo || null,
     imageUrl: msg.imageUrl || null,
@@ -484,7 +747,8 @@ const server = http.createServer(async (req, res) => {
       return send(200, { providers: [], oauthProviders: [] });
     if (path === '/api/auth/check-username') {
       const u = (url.searchParams.get('username') || '').replace(/^@/, '').toLowerCase();
-      return send(200, { available: !!u && !db.accounts.some(a => a.username.toLowerCase() === u), normalized: u });
+      return send(200, { available: !!u && !isReservedUsername(u) &&
+        !db.accounts.some(a => a.username.toLowerCase() === u), normalized: u });
     }
     if (path === '/api/auth/register' && req.method === 'POST') {
       if (rateLimited('register:' + clientIp(req), 10, 60 * 60 * 1000))
@@ -502,6 +766,8 @@ const server = http.createServer(async (req, res) => {
         return send(409, { error: 'Esse @usuário já existe no ambiente de teste.' });
       if (db.accounts.some(a => a.email === email))
         return send(409, { error: 'Esse e-mail já tem conta no ambiente de teste.' });
+      if (isReservedUsername(username))
+        return send(409, { error: 'Esse @usuário é reservado.' });
       const a = { id: 'u_' + crypto.randomBytes(8).toString('hex'),
         name: String(body.name || username).slice(0, 80), username, email,
         bio: String(body.bio || '').slice(0, 500),
@@ -540,6 +806,8 @@ const server = http.createServer(async (req, res) => {
       if (!me) return send(401, { error: 'Não autenticado.' });
       const u = String(body.username || '').replace(/^@/, '').trim();
       if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u)) return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
+      if (u.toLowerCase() !== me.username.toLowerCase() && isReservedUsername(u))
+        return send(409, { error: 'Esse @usuário é reservado.' });
       if (db.accounts.some(a => a.id !== me.id && a.username.toLowerCase() === u.toLowerCase()))
         return send(409, { error: 'Usuário indisponível.' });
       me.username = u; syncUserIntoState(me); save(); return send(200, { ok: true });
