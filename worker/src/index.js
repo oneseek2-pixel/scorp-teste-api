@@ -71,6 +71,64 @@ function stickerCheck(url, source) {
 }
 const isPremiumActive = (a) => !!a && a.premiumTier === 'premium' &&
   !!a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now();
+// v40 (dono 29/12 20:46): Convidar = Premium gratis mutuo. Todo
+// usuario (conta comum, nao oficial travada) tem codigo proprio de
+// 6 digitos. A ativa o codigo de B e B ativa o de A: os perfis
+// aparecem um pro outro (pendente -> completo) e os DOIS ganham
+// 30 dias de Premium. Cada par rende uma vez so; pares novos com
+// outras pessoas renovam +30 dias. Codigo nunca sai em pubUser/
+// state/directory: so o dono ve o seu, em /api/premium/invite.
+const INVITE_REWARD_DAYS = 30;
+const PREMIUM_BENEFITS = [
+  'Selo roxo de verificacao no perfil e nos posts',
+  'Posts de ate 1000 caracteres',
+  'Sem anuncio na Pesquisa',
+  'Respostas Premium primeiro nos comentarios',
+  'Figurinha ao lado do nome',
+  'Arco personalizado na foto de perfil',
+  'Convite mutuo: +30 dias para os dois, por par novo',
+];
+const isInviteEligible = (a) => !!a && !a.officialScorp &&
+  a.pwAlgo !== 'locked-official';
+function newInviteCode(db) {
+  const used = new Set((db.accounts || []).map(a => a.inviteCode));
+  for (let i = 0; i < 200; i++) {
+    const bytes = crypto.getRandomValues(new Uint8Array(4));
+    const n = ((bytes[0] << 24) | (bytes[1] << 16) |
+      (bytes[2] << 8) | bytes[3]) >>> 0;
+    const code = String(100000 + (n % 900000));
+    if (!used.has(code)) return code;
+  }
+  return null;
+}
+function ensureInviteCodes(db) {
+  let changed = false;
+  db.invitePairs = (db.invitePairs && typeof db.invitePairs === 'object')
+    ? db.invitePairs : {};
+  const seen = new Set();
+  for (const a of db.accounts || []) {
+    if (!isInviteEligible(a)) {
+      if (a.inviteCode) { delete a.inviteCode; changed = true; }
+      continue;
+    }
+    if (!/^\d{6}$/.test(String(a.inviteCode || '')) ||
+        seen.has(a.inviteCode)) {
+      a.inviteCode = newInviteCode(db); changed = true;
+    }
+    if (a.inviteCode) seen.add(a.inviteCode);
+  }
+  return changed;
+}
+function grantPremiumDays(a, days) {
+  const now = Date.now();
+  const base = Math.max(now, Date.parse(a.premiumExpiresAt || '') || 0);
+  a.premiumTier = 'premium';
+  if (!a.premiumActivatedAt || !isPremiumActive(a))
+    a.premiumActivatedAt = new Date(now).toISOString();
+  a.premiumExpiresAt = new Date(base + days * 864e5).toISOString();
+  a.premiumDurationDays = days;
+  return a.premiumExpiresAt;
+}
 // Figurinha ao lado do nome: so Premium ativo expoe; expirado some
 // da saida mas fica guardado e volta ao renovar (igual ao arco).
 // Figurinha do perfil (dono 28/12 04:25): logo do app, estrela
@@ -517,7 +575,8 @@ const emptyState = () => ({
   userPreferences: {}, liveStudio: {},
 });
 const freshDb = () => ({ accounts: [], sessions: {}, state: emptyState(),
-  updatedAt: new Date().toISOString(), uploads: {}, ads: [], adCredits: {} });
+  updatedAt: new Date().toISOString(), uploads: {}, ads: [], adCredits: {},
+  invitePairs: {} });
 
 const textEncoder = new TextEncoder();
 const toHex = (bytes) => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -639,7 +698,9 @@ export class ScorpState {
     const dirtyItalo = applyOwnerItalo(db);
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
-    this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas || dirtyOfficials;
+    const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
+    this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
+      dirtyOfficials || dirtyInvites;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
     // Rotacao unica (QA 23:23): streamKey vazou no /api/state anonimo
     // antes da v31; invalida qualquer chave existente uma vez.
@@ -999,6 +1060,28 @@ export class ScorpState {
       || null;
   }
 
+  // Saida do convite SO pro dono: meu codigo + perfis pendentes
+  // (um ativou, falta o outro) e completos (os dois ganharam).
+  inviteOut(me) {
+    const db = this.db;
+    const pending = [], completed = [];
+    for (const pair of Object.values(db.invitePairs || {})) {
+      if (!pair || (pair.aId !== me.id && pair.bId !== me.id)) continue;
+      const otherId = pair.aId === me.id ? pair.bId : pair.aId;
+      const other = db.accounts.find(a => a.id === otherId);
+      if (!other) continue;
+      const item = { profile: pubUser(other),
+        iActivated: !!(pair.activations || {})[me.id],
+        theyActivated: !!(pair.activations || {})[otherId],
+        completedAt: pair.completedAt || null,
+        rewardDays: pair.rewardDays || INVITE_REWARD_DAYS };
+      (pair.completedAt ? completed : pending).push(item);
+    }
+    return { code: me.inviteCode || null, pending, completed,
+      premium: isPremiumActive(me),
+      premiumExpiresAt: me.premiumExpiresAt || null };
+  }
+
   syncUserIntoState(a) {
     const fe = (this.db.state && this.db.state.followEdges) || {};
     a._followingCount = Array.isArray(fe[a.id]) ? fe[a.id].length : 0;
@@ -1008,7 +1091,7 @@ export class ScorpState {
     if (i < 0) { this.db.state.users.push(u); return true; }
     const before = JSON.stringify(this.db.state.users[i]);
     const next = { ...this.db.state.users[i], ...u };
-    delete next.premiumRedeemedToken;
+    delete next.premiumRedeemedToken; delete next.inviteCode;
     this.db.state.users[i] = next;
     return JSON.stringify(next) !== before;
   }
@@ -1205,7 +1288,7 @@ export class ScorpState {
       users: (st.users || []).filter(userVisible).map(u => {
         if (!u || u.id === myId) return u;
         const copy = { ...u, email: '', birthDate: '' };
-        delete copy.premiumRedeemedToken;
+        delete copy.premiumRedeemedToken; delete copy.inviteCode;
         return copy;
       }),
       conversations: (st.conversations || []).filter(c =>
@@ -1313,6 +1396,7 @@ export class ScorpState {
           if (!db.accounts.some(a => a.id === item.id)) continue;
           const safe = { ...clean };
           delete safe.verified; delete safe.verifiedKind; delete safe.premiumTier;
+          delete safe.inviteCode; delete safe.invitePairs;
           delete safe.premiumExpiresAt; delete safe.isBot;
           delete safe.nameSticker; delete safe.profileRing;
           // Afiliacao/figurinha/time so pelos endpoints com
@@ -1751,7 +1835,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 39, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 40, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1800,6 +1884,7 @@ export class ScorpState {
           avatar: typeof body.avatar === 'string' && body.avatar.length <= 3_000_000 ? body.avatar : './assets/default_avatar.svg',
           birthYear, ageVerified: birthYear !== null,
           publicKeyJwk: body.publicKeyJwk || null, ...(await hashPw(String(body.password))) };
+        a.inviteCode = newInviteCode(db); // v40: codigo de convite
         db.accounts.push(a);
         /* Conta nova segue @italo automaticamente (regra do dono). */
         const donos = db.accounts.filter(x =>
@@ -2335,6 +2420,75 @@ export class ScorpState {
         await this.save();
         return send(200, { ok: true,
           approved: body.approve !== false });
+      }
+      if (path === '/api/premium/invite' && req.method === 'GET') {
+        if (!me) return send(401, { error: 'Faça login para convidar.' });
+        if (ensureInviteCodes(db)) await this.save({ bump: false });
+        return send(200, { ok: true, ...this.inviteOut(me),
+          benefits: PREMIUM_BENEFITS, rewardDays: INVITE_REWARD_DAYS,
+          user: pubUser(me, me.id) });
+      }
+      if (path === '/api/premium/invite/activate' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Faça login para ativar um convite.' });
+        const code = String(body.code || '').replace(/\D/g, '');
+        if (!/^\d{6}$/.test(code))
+          return send(400, { error: 'Digite o código de 6 dígitos da outra pessoa.' });
+        const acctKey = 'invite:acct:' + me.id;
+        const ipKey = 'invite:ip:' + clientIp(req);
+        if (this.rateCheck(acctKey, 10, 10 * 60 * 1000) ||
+            this.rateCheck(ipKey, 30, 10 * 60 * 1000))
+          return send(429, { error: 'Muitas tentativas. Espere alguns minutos.' });
+        ensureInviteCodes(db);
+        const other = db.accounts.find(a => isInviteEligible(a) &&
+          a.inviteCode === code);
+        if (!other) {
+          this.rateRecord(acctKey, 10 * 60 * 1000);
+          this.rateRecord(ipKey, 10 * 60 * 1000);
+          return send(404, { error: 'Código não encontrado. Confira os 6 dígitos.' });
+        }
+        if (other.id === me.id)
+          return send(400, { error: 'Esse é o seu código. Ative o código de outra pessoa — e ela ativa o seu.' });
+        const pairKey = [me.id, other.id].sort().join(':');
+        db.invitePairs = db.invitePairs || {};
+        const pair = db.invitePairs[pairKey] || (db.invitePairs[pairKey] = {
+          aId: [me.id, other.id].sort()[0],
+          bId: [me.id, other.id].sort()[1], activations: {} });
+        pair.activations = pair.activations || {};
+        if (pair.completedAt) {
+          await this.save({ bump: false });
+          return send(200, { ok: true, status: 'already_completed',
+            message: 'Vocês já ganharam Premium com esse convite.',
+            profile: pubUser(other), ...this.inviteOut(me),
+            user: pubUser(me, me.id) });
+        }
+        const already = !!pair.activations[me.id];
+        if (!already) pair.activations[me.id] = new Date().toISOString();
+        const mutual = !!pair.activations[other.id];
+        if (mutual) {
+          pair.completedAt = new Date().toISOString();
+          pair.rewardDays = INVITE_REWARD_DAYS;
+          grantPremiumDays(me, INVITE_REWARD_DAYS);
+          grantPremiumDays(other, INVITE_REWARD_DAYS);
+          this.syncUserIntoState(me); this.syncUserIntoState(other);
+          // Notificacao pros dois (shape do state: recipientId).
+          db.state.notifications = db.state.notifications || [];
+          for (const [to, from] of [[me, other], [other, me]])
+            db.state.notifications.push({ id: 'n_inv_' + randomHex(6),
+              recipientId: to.id, userId: from.id, actorId: from.id,
+              type: 'premium_invite', read: false,
+              text: 'Vocês ganharam ' + INVITE_REWARD_DAYS +
+                ' dias de Premium pelo convite mútuo.',
+              createdAt: pair.completedAt });
+        }
+        await this.save();
+        return send(200, { ok: true,
+          status: mutual ? 'completed' : already ? 'already_pending' : 'pending',
+          message: mutual
+            ? 'Vocês ganharam ' + INVITE_REWARD_DAYS + ' dias de Premium!'
+            : 'Código ativado. Falta @' + other.username +
+              ' ativar o seu código para os dois ganharem Premium.',
+          profile: pubUser(other), rewardDays: INVITE_REWARD_DAYS,
+          ...this.inviteOut(me), user: pubUser(me, me.id) });
       }
       if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
       if (path === '/api/premium/redeem' && req.method === 'POST') {

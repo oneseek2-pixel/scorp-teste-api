@@ -90,7 +90,7 @@ const j = async (method, p, body, token) => {
 };
 
 const health = await j('GET', '/api/health');
-ok('health version=39', health.data.version === 39,
+ok('health version=40', health.data.version === 40,
   JSON.stringify(health.data));
 ok('41 contas oficiais criadas, @scorp apagada',
   EXPECTED.every(h => api.db.accounts.some(a => a.username === h)) &&
