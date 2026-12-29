@@ -80,6 +80,7 @@ function profileStickerOut(a) {
   if (!st || !['logo', 'star', 'affiliate'].includes(st.type))
     return null;
   if (st.type === 'affiliate') {
+    if (st.pending) return null; // sem consentimento nao expoe
     const h = String(st.handle || '').replace(/^@/, '').toLowerCase();
     if (!/^[a-z0-9_.]{1,30}$/.test(h)) return null;
     return { type: 'affiliate', handle: h };
@@ -660,12 +661,123 @@ export class ScorpState {
   /* Estado filtrado por quem pede: DM/notificacao/payout alheios e
      email/aniversario de terceiros nao saem do servidor. Colecoes
      sempre presentes (bundle troca ausente por seed). */
+  /* v34: listas pessoais por usuario (close friends, silenciados,
+     bloqueados, ocultos, buscas). Antes eram globais com uniao de
+     todos: vazava p/ qualquer um e um usuario contaminava o outro. */
+  userListsOf(id) {
+    this.db.userLists = this.db.userLists || {};
+    if (!id) return { closeFriendIds: [], mutedUserIds: [],
+      blockedUserIds: [], hiddenPostIds: [], hiddenTrendIds: [],
+      recentSearches: [] };
+    const cur = this.db.userLists[id] || {};
+    return this.db.userLists[id] = {
+      closeFriendIds: cur.closeFriendIds || [],
+      mutedUserIds: cur.mutedUserIds || [],
+      blockedUserIds: cur.blockedUserIds || [],
+      hiddenPostIds: cur.hiddenPostIds || [],
+      hiddenTrendIds: cur.hiddenTrendIds || [],
+      recentSearches: cur.recentSearches || [] };
+  }
+  communityIsPrivate(c) {
+    return !!c && (c.isPrivate === true ||
+      c.visibility === 'private' || c.privacy === 'private');
+  }
+  communityIsMember(c, myId) {
+    if (!c || !myId) return false;
+    if (c.ownerId === myId || c.creatorId === myId ||
+        c.userId === myId) return true;
+    const ids = [...(c.moderatorIds || []), ...(c.memberIds || []),
+      ...(Array.isArray(c.members) ? c.members.map(m =>
+        typeof m === 'string' ? m : (m && (m.userId || m.id))) : [])];
+    return ids.includes(myId);
+  }
+  /* Quem pode ver o post (v34): amigos proximos, comunidade
+     privada e exclusivo de assinantes eram so filtro de tela;
+     o /api/state entregava tudo p/ anonimo. */
+  canSeePost(post, myId) {
+    if (!post) return false;
+    const st = this.db.state;
+    if (post.authorId === myId) return true;
+    const co = Array.isArray(post.coAuthors) ? post.coAuthors : [];
+    if (myId && co.some(c => c && c.userId === myId &&
+        c.status === 'accepted')) return true;
+    if (post.visibility === 'close_friends') {
+      if (!myId) return false;
+      const owner = post.closeFriendsOwnerId || post.authorId;
+      if (owner === myId) return true;
+      return this.userListsOf(owner).closeFriendIds.includes(myId);
+    }
+    if (post.communityId) {
+      const comm = (st.communities || []).find(c =>
+        c && c.id === post.communityId);
+      if (comm && this.communityIsPrivate(comm) &&
+          !this.communityIsMember(comm, myId)) return false;
+    }
+    if (post.subscribersOnly) {
+      if (!myId) return false;
+      return (st.creatorSubscriptions || []).some(x => x &&
+        x.creatorId === post.authorId && x.subscriberId === myId &&
+        x.status !== 'cancelled' && x.status !== 'expired');
+    }
+    return true;
+  }
+  /* Flags/contadores do post na visao de quem pede: likedByMe
+     gravado era o do autor e congelava o coracao dos outros. */
+  postForViewer(post, myId) {
+    if (!post) return post;
+    const arr = f => Array.isArray(post[f]) ? post[f] : null;
+    const out = { ...post };
+    const pairs = [['likedByUserIds','likesCount','likedByMe'],
+      ['dislikedByUserIds','dislikesCount','dislikedByMe'],
+      ['repostedByUserIds','repostsCount','repostedByMe'],
+      ['bookmarkedByUserIds','bookmarksCount','bookmarkedByMe'],
+      ['viewedByUserIds','viewsCount',null]];
+    for (const [f, count, flag] of pairs) {
+      const a = arr(f);
+      if (a) { out[count] = a.length;
+        if (flag) out[flag] = !!myId && a.includes(myId); }
+    }
+    if (Array.isArray(post.comments))
+      out.repliesCount = post.comments.length;
+    return out;
+  }
+
   stateFor(me) {
     const st = this.db.state;
     const myId = me ? me.id : '';
     const mine = (arr, fields) => (arr || []).filter(x =>
       x && myId && fields.some(f => x[f] === myId));
+    const myLists = this.userListsOf(myId);
+    const closeFriendOfIds = myId ? Object.keys(this.db.userLists || {})
+      .filter(owner => owner !== myId &&
+        (this.db.userLists[owner].closeFriendIds || [])
+          .includes(myId)) : [];
+    const cleared = {};
+    for (const [k, v] of Object.entries(st.clearedConversations || {})) {
+      if (myId && k.endsWith(':' + myId))
+        cleared[k.slice(0, -(myId.length + 1))] = v;
+    }
     return { ...st,
+      posts: (st.posts || []).filter(x => this.canSeePost(x, myId))
+        .map(x => this.postForViewer(x, myId)),
+      communities: (st.communities || []).filter(c => c &&
+        (!this.communityIsPrivate(c) ||
+         this.communityIsMember(c, myId))),
+      lists: (st.lists || []).filter(l => {
+        if (!l) return false;
+        const owner = l.ownerId || l.creatorId || l.userId;
+        if (l.isPrivate) return !!myId && owner === myId;
+        return true;
+      }),
+      closeFriendIds: myLists.closeFriendIds,
+      closeFriendOfIds,
+      mutedUserIds: myLists.mutedUserIds,
+      blockedUserIds: myLists.blockedUserIds,
+      hiddenPostIds: myLists.hiddenPostIds,
+      hiddenTrendIds: myLists.hiddenTrendIds,
+      recentSearches: myLists.recentSearches,
+      followingIds: (st.followEdges && st.followEdges[myId]) || [],
+      clearedConversations: cleared,
       users: (st.users || []).map(u => {
         if (!u || u.id === myId) return u;
         const copy = { ...u, email: '', birthDate: '' };
@@ -755,6 +867,10 @@ export class ScorpState {
           delete safe.verified; delete safe.premiumTier;
           delete safe.premiumExpiresAt; delete safe.isBot;
           delete safe.nameSticker; delete safe.profileRing;
+          // Afiliacao/figurinha/time so pelos endpoints com
+          // consentimento; sync nao forja afiliado de ninguem.
+          delete safe.affiliatedAccountIds;
+          delete safe.profileSticker; delete safe.fanTeam;
           delete safe.birthDate; // data completa nunca fica guardada
           const mergedUser = { ...prev, ...safe };
           delete mergedUser.birthDate;
@@ -773,6 +889,30 @@ export class ScorpState {
           } else {
             const next = { ...prev };
             for (const f of INTERACT) if (f in clean) next[f] = clean[f];
+            /* Interacao e por usuario: cliente com estado velho
+               nao apaga like/repost/bookmark/view dos outros
+               (like congelado/revertido). So a propria entrada
+               entra ou sai; contador nasce do array. */
+            const ARR = [['likedByUserIds','likesCount'],
+              ['dislikedByUserIds','dislikesCount'],
+              ['repostedByUserIds','repostsCount'],
+              ['bookmarkedByUserIds','bookmarksCount'],
+              ['viewedByUserIds','viewsCount']];
+            for (const [f, count] of ARR) {
+              if (!Array.isArray(clean[f]) &&
+                  !Array.isArray(prev[f])) continue;
+              const set = new Set(Array.isArray(prev[f])
+                ? prev[f] : []);
+              if (Array.isArray(clean[f])) {
+                if (clean[f].includes(myId)) set.add(myId);
+                else if (f !== 'viewedByUserIds') set.delete(myId);
+              }
+              next[f] = [...set];
+              next[count] = next[f].length;
+            }
+            delete next.likedByMe; delete next.dislikedByMe;
+            delete next.repostedByMe; delete next.bookmarkedByMe;
+            if (prev.poll) next.poll = prev.poll;
             if (Array.isArray(clean.comments)) {
               const known = new Map((prev.comments || []).map(x => [x.id, x]));
               for (const cm of clean.comments)
@@ -843,8 +983,10 @@ export class ScorpState {
         if (c === 'notifications') {
           if (!prev) {
             const actor = clean.actorId || clean.senderId || clean.fromUserId;
-            if (actor && actor !== myId && clean.recipientId !== myId) continue;
-            map.set(item.id, clean);
+            // Notificacao nova so de quem agiu (ou p/ si mesmo);
+            // sem ator declarado nao entra (forja de sistema).
+            if (actor !== myId && clean.recipientId !== myId) continue;
+            map.set(item.id, { ...clean, actorId: actor || myId });
           } else if (prev.recipientId === myId) {
             map.set(item.id, { ...prev, read: clean.read });
           }
@@ -981,12 +1123,36 @@ export class ScorpState {
           const owner = prev ? (prev.ownerId || prev.creatorId || prev.userId)
             : (clean.ownerId || clean.creatorId || clean.userId);
           if (!prev && owner && owner !== myId) continue;
-          if (prev && owner && owner !== myId) {
+          if (!prev) {
+            // Sem dono declarado carimba quem criou (lista/
+            // comunidade orfa nao fica editavel por qualquer um).
+            map.set(item.id, { ...clean,
+              ownerId: owner || myId,
+              ...(c === 'communities'
+                ? { moderatorIds: [...new Set([
+                    ...(clean.moderatorIds || []), myId])] }
+                : {}) });
+          } else if (owner && owner !== myId) {
             const next = { ...prev };
-            for (const f of ['memberIds','members','followers','subscriberIds'])
-              if (f in clean) next[f] = clean[f];
+            const isPriv = c === 'lists' ? !!prev.isPrivate
+              : this.communityIsPrivate(prev);
+            if (!isPriv) {
+              /* Publica: so a propria entrada/saida (seguir/
+                 participar), nunca mexer nos outros membros. */
+              for (const f of ['memberIds','followers','subscriberIds']) {
+                if (!Array.isArray(clean[f])) continue;
+                const set = new Set(Array.isArray(prev[f])
+                  ? prev[f] : []);
+                if (clean[f].includes(myId)) set.add(myId);
+                else set.delete(myId);
+                next[f] = [...set];
+              }
+              if (Array.isArray(next.memberIds))
+                next.membersCount = next.memberIds.length;
+            }
             map.set(item.id, next);
-          } else map.set(item.id, { ...prev, ...clean });
+          } else map.set(item.id, { ...prev, ...clean,
+            ownerId: owner || myId });
           continue;
         }
         map.set(item.id, { ...prev, ...clean });
@@ -1005,11 +1171,24 @@ export class ScorpState {
         (m.senderId || m.authorId) === myId));
     const delGuard = { deletedPostIds: ownPost, deletedSpaceIds: ownSpace,
       deletedListIds: ownList, deletedMessageIds: ownMsg };
-    for (const k of ['deletedPostIds', 'deletedSpaceIds', 'deletedListIds', 'deletedMessageIds', 'closeFriendIds', 'closeFriendOfIds', 'mutedUserIds', 'blockedUserIds', 'hiddenPostIds', 'hiddenTrendIds', 'recentSearches'])
+    for (const k of ['deletedPostIds', 'deletedSpaceIds', 'deletedListIds', 'deletedMessageIds'])
       if (Array.isArray(body[k])) {
         const incoming = delGuard[k] ? body[k].filter(delGuard[k]) : body[k];
         s[k] = [...new Set([...(s[k] || []), ...incoming])];
       }
+    /* Pessoais (v34): por usuario e substituindo, p/ tirar da
+       lista funcionar e ninguem ver a lista do outro. close
+       FriendOfIds e derivado no stateFor, nao aceito do cliente. */
+    if (myId) {
+      const mineLists = this.userListsOf(myId);
+      for (const k of ['closeFriendIds', 'mutedUserIds',
+          'blockedUserIds', 'hiddenPostIds', 'hiddenTrendIds',
+          'recentSearches'])
+        if (Array.isArray(body[k]))
+          mineLists[k] = [...new Set(body[k]
+            .filter(x => typeof x === 'string' && x.length <= 200))]
+            .slice(0, 1000);
+    }
     db.userPrefs = db.userPrefs || {}; db.userSettings = db.userSettings || {};
     if (body.userPreferences && typeof body.userPreferences === 'object')
       db.userPrefs[myId] = { ...(db.userPrefs[myId] || {}), ...body.userPreferences };
@@ -1089,7 +1268,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 33, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 34, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1284,7 +1463,10 @@ export class ScorpState {
       if (path === '/api/posts' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });
         this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }, me); await this.extractDataMedia(); await this.save();
-        return send(200, { ok: true, posts: db.state.posts }, { 'X-State-Updated-At': db.updatedAt });
+        return send(200, { ok: true, posts: (db.state.posts || [])
+          .filter(x => this.canSeePost(x, me.id))
+          .map(x => this.postForViewer(x, me.id)) },
+          { 'X-State-Updated-At': db.updatedAt });
       }
 
       if (path === '/api/follow' && req.method === 'POST') {
@@ -1335,12 +1517,33 @@ export class ScorpState {
       const postId = /^\/api\/posts\/(.+)$/.exec(path);
       if (postId && req.method === 'GET') {
         const p = db.state.posts.find(x => x.id === decodeURIComponent(postId[1]));
-        return p ? send(200, { post: p }) : send(404, { error: 'Post não encontrado.' });
+        return (p && this.canSeePost(p, me ? me.id : ''))
+          ? send(200, { post: this.postForViewer(p, me ? me.id : '') })
+          : send(404, { error: 'Post não encontrado.' });
       }
       if (path === '/api/close-friends') {
         if (!me) return send(401, { error: 'Não autenticado.' });
-        if (req.method === 'PUT') { db.state.closeFriendIds = body.friendIds || []; await this.save(); }
-        return send(200, { friendIds: db.state.closeFriendIds || [] });
+        const mineLists = this.userListsOf(me.id);
+        if (req.method === 'PUT') {
+          const ids = Array.isArray(body.friendIds) ? body.friendIds : [];
+          mineLists.closeFriendIds = [...new Set(ids.filter(id =>
+            id !== me.id && db.accounts.some(a => a.id === id)))]
+            .slice(0, 500);
+          await this.save();
+        }
+        return send(200, { friendIds: mineLists.closeFriendIds });
+      }
+      if (path === '/api/notifications/read-all' &&
+          req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const only = Array.isArray(body.ids) && body.ids.length
+          ? new Set(body.ids) : null;
+        let marked = 0;
+        for (const n of db.state.notifications || [])
+          if (n && n.recipientId === me.id && !n.read &&
+              (!only || only.has(n.id))) { n.read = true; marked++; }
+        if (marked) await this.save();
+        return send(200, { ok: true, marked });
       }
       if (path === '/api/tips' && req.method === 'POST') {
         // S9 — gorjeta para criador (ambiente de teste, sem dinheiro real).
@@ -1441,11 +1644,56 @@ export class ScorpState {
             return send(400, { error: 'Informe o @ do perfil afiliado.' });
           if (h === String(me.username || '').toLowerCase())
             return send(400, { error: 'A filiação é a outro perfil.' });
-          me.profileSticker = { type, handle: h };
+          const target = db.accounts.find(a =>
+            a.username.toLowerCase() === h);
+          if (!target)
+            return send(404, { error: 'Esse perfil não existe.' });
+          /* Consentimento (v34): filiação só aparece se o perfil
+             aprovou, se é oficial dourado (@scorp/@oscix) ou se
+             seguem um ao outro. Sem isso fica pendente e fora
+             do perfil publico ate aprovarem. */
+          const fe = db.state.followEdges || {};
+          const mutual = (fe[me.id] || []).includes(target.id) &&
+            (fe[target.id] || []).includes(me.id);
+          const approved = ((db.affiliateApprovals || {})[target.id]
+            || []).includes(me.id);
+          const official = ['scorp', 'oscix'].includes(h);
+          me.profileSticker = { type, handle: h,
+            ...((mutual || approved || official)
+              ? {} : { pending: true }) };
         } else me.profileSticker = { type };
         this.syncUserIntoState(me); await this.save();
         return send(200, { ok: true,
-          profileSticker: profileStickerOut(me) });
+          profileSticker: profileStickerOut(me),
+          pending: !!(me.profileSticker &&
+            me.profileSticker.pending) });
+      }
+      if (path === '/api/profile/affiliate-approve' &&
+          req.method === 'POST') {
+        // Quem foi citado aprova (ou revoga) a filiacao alheia.
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        const other = db.accounts.find(a => a.id === body.userId ||
+          a.username.toLowerCase() ===
+            String(body.username || '').replace(/^@/, '')
+              .toLowerCase());
+        if (!other || other.id === me.id)
+          return send(400, { error: 'Perfil inválido.' });
+        db.affiliateApprovals = db.affiliateApprovals || {};
+        const cur = new Set(db.affiliateApprovals[me.id] || []);
+        if (body.approve === false) cur.delete(other.id);
+        else cur.add(other.id);
+        db.affiliateApprovals[me.id] = [...cur];
+        const st = other.profileSticker;
+        if (st && st.type === 'affiliate' &&
+            String(st.handle || '').toLowerCase() ===
+              me.username.toLowerCase()) {
+          if (body.approve === false) st.pending = true;
+          else delete st.pending;
+          this.syncUserIntoState(other);
+        }
+        await this.save();
+        return send(200, { ok: true,
+          approved: body.approve !== false });
       }
       if (path === '/api/premium/waitlist') return send(200, { position: body.join ? 1 : null });
       if (path === '/api/premium/redeem' && req.method === 'POST') {
