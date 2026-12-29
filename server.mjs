@@ -103,11 +103,20 @@ const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) =>
 const checkPw = (pw, a) => { try { return crypto.timingSafeEqual(
   Buffer.from(crypto.scryptSync(pw, a.salt, 64).toString('hex')), Buffer.from(a.hash)); }
   catch { return false; } };
+// @empresas = empresa verificada (dourado), gravado na conta.
+for (const a of db.accounts)
+  if (String(a.username||'').toLowerCase()==='empresas') a.verifiedKind='gold';
+const verifiedOut = (a) => {
+  const u=String(a?.username||'').toLowerCase();
+  if (a?.verifiedKind==='gold'||['empresas','scorp','oscix'].includes(u)) return 'gold';
+  if (a?.verifiedKind==='white') return 'white';
+  return (a?.premiumTier==='premium'&&a.premiumExpiresAt&&Date.parse(a.premiumExpiresAt)>Date.now())?'blue':'none';
+};
 const pubUser = (a) => ({
   id: a.id, name: a.name, username: a.username, email: a.email, phone: '',
   bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
   location: a.location || '', website: a.website || '', birthDate: a.birthDate || '', joinedDate: 'dezembro de 2026',
-  verified: (a.premiumTier==='premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt)>Date.now()) ? 'blue' : 'none', followersCount: 0, followingCount: 0,
+  verified: verifiedOut(a), followersCount: 0, followingCount: 0,
   premiumTier: (a.premiumTier==='premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt)>Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   profileRing: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? (a.profileRing || null) : null,
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
@@ -165,7 +174,7 @@ function mergeSync(body, me) {
         if (item.id !== myId) continue;
         if (!db.accounts.some(a => a.id === item.id)) continue;
         const safe = { ...clean };
-        delete safe.verified; delete safe.premiumTier;
+        delete safe.verified; delete safe.verifiedKind; delete safe.premiumTier;
         delete safe.premiumExpiresAt; delete safe.isBot;
         map.set(item.id, { ...prev, ...safe });
         continue;
@@ -414,9 +423,9 @@ function roomMessageOut(msg, me) {
     authorHandle: a ? a.username : (msg.authorHandle || ''),
     authorAvatar: a ? (a.avatar || './assets/default_avatar.svg') : (msg.authorAvatar || './assets/default_avatar.svg'),
     authorVerified: (() => { const h = String(a ? a.username : (msg.authorHandle || '')).toLowerCase();
-      if (h === 'scorp' || h === 'oscix') return 'gold';
-      return (a && a.premiumTier === 'premium' && a.premiumExpiresAt &&
-        Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : null; })(),
+      const v = a ? verifiedOut(a)
+        : (['empresas','scorp','oscix'].includes(h) ? 'gold' : 'none');
+      return v === 'none' ? null : v; })(),
     replyTo: msg.replyTo || null,
     imageUrl: msg.imageUrl || null,
     imageW: msg.imageW || null, imageH: msg.imageH || null,

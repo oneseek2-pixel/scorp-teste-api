@@ -94,7 +94,7 @@ function nameStickerOut(a) {
 }
 // Mesma lista do registro: vale p/ cadastro, troca de @ e PATCH perfil.
 const RESERVED_USERNAMES = ['admin', 'suporte', 'oficial', 'muforce',
-  'scorp', 'oscix', 'italo'];
+  'scorp', 'oscix', 'italo', 'empresas'];
 const isReservedUsername = (u) =>
   RESERVED_USERNAMES.includes(String(u || '').toLowerCase());
 // v35: contas descartaveis de prova/QA conhecidas (padroes reais
@@ -219,6 +219,26 @@ function applyOwnerItalo(db) {
   }
   return changed;
 }
+// v38 (dono 29/12): @empresas (Scorp Empresas) com selo DOURADO
+// de empresa verificada. Gravado na conta (verifiedKind='gold'),
+// nunca aceito do cliente; pubUser entrega verified='gold' e os
+// clientes desenham dourado + foto levemente quadrada. Idempotente:
+// so a conta @empresas existente, nao cria conta nem mexe no resto.
+function applyEmpresasGold(db) {
+  const a = (db.accounts || []).find(x =>
+    String(x.username || '').toLowerCase() === 'empresas');
+  if (!a || a.verifiedKind === 'gold') return false;
+  a.verifiedKind = 'gold';
+  return true;
+}
+const verifiedOut = (a) => {
+  if (!a) return 'none';
+  const u = String(a.username || '').toLowerCase();
+  if (a.verifiedKind === 'gold' || u === 'empresas' ||
+      u === 'scorp' || u === 'oscix') return 'gold';
+  if (a.verifiedKind === 'white') return 'white';
+  return isPremiumActive(a) ? 'blue' : 'none';
+};
 // Credito SO do proprio usuario; anonimo = null. Nunca expoe o
 // mapa db.adCredits nem saldo de terceiro.
 function adCreditFor(db, me) {
@@ -318,7 +338,7 @@ const pubUser = (a, viewerId) => ({
   bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
   location: a.location || '', website: a.website || '',
   birthDate: viewerId === a.id ? (a.birthDate || '') : '', joinedDate: 'dezembro de 2026',
-  verified: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : 'none', followersCount: a._followersCount||0, followingCount: a._followingCount||0,
+  verified: verifiedOut(a), followersCount: a._followersCount||0, followingCount: a._followingCount||0,
   premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   profileRing: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? (a.profileRing || null) : null,
   nameSticker: nameStickerOut(a),
@@ -377,7 +397,7 @@ export class ScorpState {
     db.tickets = db.tickets || []; db.lgpdRequests = db.lgpdRequests || [];
     db.apiKeys = db.apiKeys || []; db.userMeta = db.userMeta || {};
     ensureAdsDb(db); // v36: db.ads/db.adCredits em banco antigo
-    this.dbDirtyOnLoad = applyOwnerItalo(db); // v37: @italoy -> @italo + Premium
+    this.dbDirtyOnLoad = applyOwnerItalo(db) || applyEmpresasGold(db); // v37 @italo + v38 @empresas dourado
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
     // Rotacao unica (QA 23:23): streamKey vazou no /api/state anonimo
     // antes da v31; invalida qualquer chave existente uma vez.
@@ -704,9 +724,9 @@ export class ScorpState {
       authorRole: authorMember?.role || null,
       authorAvatar: a ? (a.avatar || './assets/default_avatar.svg') : (msg.authorAvatar || './assets/default_avatar.svg'),
       authorVerified: (() => { const h = String(a ? a.username : (msg.authorHandle || '')).toLowerCase();
-        if (h === 'scorp' || h === 'oscix') return 'gold';
-        return (a && a.premiumTier === 'premium' && a.premiumExpiresAt &&
-          Date.parse(a.premiumExpiresAt) > Date.now()) ? 'blue' : null; })(),
+        const v = a ? verifiedOut(a)
+          : (h === 'empresas' || h === 'scorp' || h === 'oscix') ? 'gold' : 'none';
+        return v === 'none' ? null : v; })(),
       kind,
       replyTo: msg.replyTo || null,
       imageUrl: msg.imageUrl || null,
@@ -1039,7 +1059,7 @@ export class ScorpState {
           if (item.id !== myId) continue;
           if (!db.accounts.some(a => a.id === item.id)) continue;
           const safe = { ...clean };
-          delete safe.verified; delete safe.premiumTier;
+          delete safe.verified; delete safe.verifiedKind; delete safe.premiumTier;
           delete safe.premiumExpiresAt; delete safe.isBot;
           delete safe.nameSticker; delete safe.profileRing;
           // Afiliacao/figurinha/time so pelos endpoints com
@@ -1476,7 +1496,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 37, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 38, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
