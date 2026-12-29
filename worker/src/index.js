@@ -149,6 +149,79 @@ const spaceIsPrivate = (sp) => !!sp &&
 const spaceCanSpeak = (sp, userId) =>
   ['host', 'cohost', 'speaker'].includes(spaceRoleOf(sp, userId));
 
+// Anuncios (v36): fora do feed/state. placement 'search' e o card
+// horizontal da Pesquisa, abaixo da barra Explorar/Assuntos e acima
+// dos assuntos (site e APK; selo amarelo "Anuncio" e "Saiba mais"
+// fora do card sao do cliente). @italoy tem credito infinito e
+// nunca desconta; qualquer outra conta gasta 1 credito de
+// db.adCredits[userId] por anuncio. Sem anuncio ativo do placement,
+// sai o house ad abaixo (nunca gravado em db.ads, nunca apagavel).
+const AD_PLACEMENTS = ['search'];
+const AD_CAP = 100;
+const HOUSE_AD = Object.freeze({
+  id: 'ad_house_clash', title: 'Clash Royale',
+  text: 'Monte seu deck e entre na arena.', advertiser: 'Supercell',
+  url: 'https://supercell.com/en/games/clashroyale/',
+  imageUrl: 'https://scorp-teste.pages.dev/assets/ads-clash-royale.jpg',
+  placement: 'search', cta: 'Saiba mais', label: 'Anúncio',
+  authorUsername: null, createdAt: null,
+});
+const isAdInfiniteUser = (me) =>
+  !!me && String(me.username || '').toLowerCase() === 'italoy';
+// Bancos antigos nao tem db.ads/db.adCredits: inicializa (e saneia)
+// sem tocar no resto. Idempotente; chamado no normalizeDb e nas
+// rotas de anuncio.
+function ensureAdsDb(db) {
+  if (!Array.isArray(db.ads)) db.ads = [];
+  db.ads = db.ads.filter(ad => ad && typeof ad === 'object' &&
+    !Array.isArray(ad) && ad.id !== HOUSE_AD.id)
+    .sort((a, b) => (Date.parse(b.createdAt || '') || 0) -
+      (Date.parse(a.createdAt || '') || 0))
+    .slice(0, AD_CAP);
+  if (!db.adCredits || typeof db.adCredits !== 'object' ||
+      Array.isArray(db.adCredits)) db.adCredits = {};
+  for (const [userId, value] of Object.entries(db.adCredits)) {
+    const n = Math.floor(Number(value));
+    if (Number.isFinite(n) && n > 0) db.adCredits[userId] = n;
+    else delete db.adCredits[userId];
+  }
+  return db;
+}
+// Credito SO do proprio usuario; anonimo = null. Nunca expoe o
+// mapa db.adCredits nem saldo de terceiro.
+function adCreditFor(db, me) {
+  if (!me) return null;
+  ensureAdsDb(db);
+  const username = me.username;
+  if (isAdInfiniteUser(me))
+    return { infinite: true, balance: null, canPost: true, username };
+  const balance = db.adCredits[me.id] || 0;
+  return { infinite: false, balance, canPost: balance >= 1, username };
+}
+// Saida publica do anuncio: exatamente o contrato, sem authorId
+// nem qualquer campo interno/credito.
+function adOut(db, ad) {
+  const author = ad.authorId
+    ? (db.accounts || []).find(a => a.id === ad.authorId) : null;
+  return {
+    id: ad.id, title: ad.title || '', text: ad.text || '',
+    advertiser: ad.advertiser || '', url: ad.url || '',
+    imageUrl: ad.imageUrl || '', placement: ad.placement || 'search',
+    cta: 'Saiba mais', label: 'Anúncio',
+    authorUsername: author ? author.username
+      : (ad.authorUsername || null),
+    createdAt: ad.createdAt || null,
+  };
+}
+function activeAds(db, placement) {
+  ensureAdsDb(db);
+  return db.ads
+    .filter(ad => (ad.placement || 'search') === placement &&
+      ad.active !== false && !ad.deleted)
+    .sort((a, b) => (Date.parse(b.createdAt || '') || 0) -
+      (Date.parse(a.createdAt || '') || 0));
+}
+
 const emptyState = () => ({
   currentUserId: '', users: [], followingIds: [], followEdges: {},
   closeFriendIds: [], closeFriendOfIds: [], mutedUserIds: [], blockedUserIds: [],
@@ -162,7 +235,7 @@ const emptyState = () => ({
   userPreferences: {}, liveStudio: {},
 });
 const freshDb = () => ({ accounts: [], sessions: {}, state: emptyState(),
-  updatedAt: new Date().toISOString(), uploads: {} });
+  updatedAt: new Date().toISOString(), uploads: {}, ads: [], adCredits: {} });
 
 const textEncoder = new TextEncoder();
 const toHex = (bytes) => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -270,6 +343,7 @@ export class ScorpState {
     db.edgeMeta = db.edgeMeta || {}; // v35: versao por like/follow
     db.tickets = db.tickets || []; db.lgpdRequests = db.lgpdRequests || [];
     db.apiKeys = db.apiKeys || []; db.userMeta = db.userMeta || {};
+    ensureAdsDb(db); // v36: db.ads/db.adCredits em banco antigo
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
     // Rotacao unica (QA 23:23): streamKey vazou no /api/state anonimo
     // antes da v31; invalida qualquer chave existente uma vez.
@@ -1368,7 +1442,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 35, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 36, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1606,33 +1680,132 @@ export class ScorpState {
           userId: target.id, updatedAt: db.updatedAt },
           { 'X-State-Updated-At': db.updatedAt });
       }
+      /* Anuncios v36: GET publico por placement (auth opcional),
+         POST com credito (@italoy infinito, outros 1 por anuncio)
+         e DELETE do dono/@italoy. Nao cria post: nada entra no
+         feed/state. placement 'search' = Pesquisa, abaixo da
+         barra Explorar/Assuntos e acima dos assuntos. */
+      if (path === '/api/ads' && req.method === 'GET') {
+        ensureAdsDb(db);
+        const placement = String(
+          url.searchParams.get('placement') || 'search').trim().toLowerCase();
+        if (!AD_PLACEMENTS.includes(placement))
+          return send(400, { error: "Posicionamento inválido: por ora só 'search'.",
+            ads: [], credit: adCreditFor(db, me), mine: [] });
+        const active = activeAds(db, placement);
+        return send(200, { ok: true,
+          ads: active.length ? active.map(ad => adOut(db, ad))
+            : [{ ...HOUSE_AD }],
+          credit: adCreditFor(db, me),
+          mine: me ? active.filter(ad => ad.authorId === me.id ||
+              (!ad.authorId &&
+                String(ad.authorUsername || '').toLowerCase() ===
+                  String(me.username || '').toLowerCase()))
+            .map(ad => adOut(db, ad)) : [] });
+      }
       if (path === '/api/ads' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para anunciar.' });
-        const text = String(body.text || '').trim().slice(0, 280);
-        const url = String(body.url || '').trim();
-        if (!text) return send(400, { error: 'Escreva o texto do anúncio.' });
-        if (!/^https:\/\/[^\s]+$/.test(url))
-          return send(400, { error: 'Informe o link de destino (https).' });
-        const media = [];
-        if (body.mediaUrl) {
-          const type = body.mediaType === 'video' ? 'video' : 'image';
-          media.push({ id: 'm_' + randomHex(8), type,
-            url: String(body.mediaUrl).slice(0, 2000000) });
+        ensureAdsDb(db);
+        const creditNow = () => adCreditFor(db, me);
+        const bad = (error) => send(400, { error, credit: creditNow() });
+        const placementRaw = body.placement === undefined ||
+          body.placement === null || body.placement === ''
+          ? 'search' : body.placement;
+        if (typeof placementRaw !== 'string' ||
+            !AD_PLACEMENTS.includes(placementRaw.trim().toLowerCase()))
+          return bad("Posicionamento inválido: por ora só 'search'.");
+        const placement = placementRaw.trim().toLowerCase();
+        if (typeof body.title !== 'string' || !body.title.trim())
+          return bad('Escreva o título do anúncio.');
+        const title = body.title.trim();
+        if (title.length > 80)
+          return bad('Título do anúncio: no máximo 80 caracteres.');
+        if (typeof body.text !== 'string' || !body.text.trim())
+          return bad('Escreva o texto do anúncio.');
+        const text = body.text.trim();
+        if (text.length > 280)
+          return bad('Texto do anúncio: no máximo 280 caracteres.');
+        let advertiser = '';
+        if (body.advertiser !== undefined && body.advertiser !== null &&
+            body.advertiser !== '') {
+          if (typeof body.advertiser !== 'string')
+            return bad('Anunciante inválido.');
+          advertiser = body.advertiser.trim();
+          if (advertiser.length > 60)
+            return bad('Anunciante: no máximo 60 caracteres.');
         }
-        const post = { id: 'p_' + randomHex(10), authorId: me.id,
-          content: text, createdAt: new Date().toISOString(),
-          countryCode: 'BR', language: 'pt', media,
-          ad: { label: 'Ads', url, cta: 'Saiba mais' },
-          likesCount: 0, dislikesCount: 0, repostsCount: 0,
-          repliesCount: 0, bookmarksCount: 0, viewsCount: 0,
-          likedByMe: false, dislikedByMe: false,
-          repostedByMe: false, bookmarkedByMe: false,
-          likedByUserIds: [], dislikedByUserIds: [],
-          repostedByUserIds: [], bookmarkedByUserIds: [],
-          viewedByUserIds: [] };
-        db.state.posts = [post, ...(db.state.posts || [])];
+        if (!advertiser)
+          advertiser = String(me.name || me.username || '').trim().slice(0, 60);
+        const httpsCheck = (value) => {
+          if (typeof value !== 'string') return null;
+          const v = value.trim();
+          if (!v || v.length > 2000 || /\s/.test(v)) return null;
+          try {
+            const u = new URL(v);
+            return (u.protocol === 'https:' && u.hostname &&
+              !u.username && !u.password) ? v : null;
+          } catch { return null; }
+        };
+        const destUrl = httpsCheck(body.url);
+        if (!destUrl)
+          return bad('Informe o link de destino do anúncio (https).');
+        const imageRaw = (typeof body.imageUrl === 'string' &&
+            body.imageUrl.trim()) ? body.imageUrl : body.mediaUrl;
+        if (typeof imageRaw !== 'string' || !imageRaw.trim())
+          return bad('Envie a imagem do anúncio: imageUrl https ou um upload da Scorp (/api/uploads/...).');
+        const imageTrimmed = imageRaw.trim();
+        if (/^data:/i.test(imageTrimmed))
+          return bad('Imagem em data: não é aceita no anúncio (fica gigante no banco). Suba a imagem pela Scorp e envie imageUrl como /api/uploads/... ou um link https.');
+        const imageUrl = /^\/api\/uploads\/[A-Za-z0-9_-]{1,128}(\?[^\s]*)?$/
+            .test(imageTrimmed) ? imageTrimmed : httpsCheck(imageTrimmed);
+        if (!imageUrl)
+          return bad('Imagem do anúncio inválida: use um link https ou um upload da Scorp (/api/uploads/...).');
+        // Credito depois de validar tudo: anuncio invalido nunca
+        // desconta, e sem credito nada e gravado.
+        const credit = creditNow();
+        if (!credit.canPost)
+          return send(402, {
+            error: 'Você está sem crédito de anúncio (saldo 0) e não pode publicar anúncio agora.',
+            credit });
+        if (!credit.infinite) {
+          const next = (db.adCredits[me.id] || 0) - 1;
+          if (next > 0) db.adCredits[me.id] = next;
+          else delete db.adCredits[me.id];
+        }
+        const ad = { id: 'ad_' + randomHex(10), title, text, advertiser,
+          url: destUrl, imageUrl, placement,
+          authorId: me.id, authorUsername: me.username,
+          createdAt: new Date().toISOString() };
+        db.ads = [ad, ...db.ads].slice(0, AD_CAP);
         await this.save();
-        return send(201, { ok: true, post });
+        return send(201, { ok: true, ad: adOut(db, ad),
+          credit: creditNow() });
+      }
+      const adDelete = /^\/api\/ads\/(.+)$/.exec(path);
+      if (adDelete && req.method === 'DELETE') {
+        if (!me) return send(401, { error: 'Faça login para apagar o anúncio.' });
+        ensureAdsDb(db);
+        let adId = adDelete[1];
+        try { adId = decodeURIComponent(adId); } catch {}
+        if (adId === HOUSE_AD.id)
+          return send(400, { error: 'O anúncio da casa não pode ser apagado.',
+            credit: adCreditFor(db, me) });
+        const idx = db.ads.findIndex(ad => ad.id === adId);
+        if (idx < 0)
+          return send(404, { error: 'Anúncio não encontrado.',
+            credit: adCreditFor(db, me) });
+        const ad = db.ads[idx];
+        const isOwner = ad.authorId === me.id ||
+          (!ad.authorId &&
+            String(ad.authorUsername || '').toLowerCase() ===
+              String(me.username || '').toLowerCase());
+        if (!isOwner && !isAdInfiniteUser(me))
+          return send(403, { error: 'Só quem publicou o anúncio pode apagá-lo.',
+            credit: adCreditFor(db, me) });
+        db.ads.splice(idx, 1);
+        await this.save();
+        return send(200, { ok: true, id: adId,
+          credit: adCreditFor(db, me) });
       }
       /* v35: like/dislike/repost/bookmark idempotente e
          autoritativo. {kind, active:boolean} fixa a propria
