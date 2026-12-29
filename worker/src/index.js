@@ -152,7 +152,7 @@ const spaceCanSpeak = (sp, userId) =>
 // Anuncios (v36): fora do feed/state. placement 'search' e o card
 // horizontal da Pesquisa, abaixo da barra Explorar/Assuntos e acima
 // dos assuntos (site e APK; selo amarelo "Anuncio" e "Saiba mais"
-// fora do card sao do cliente). @italoy tem credito infinito e
+// fora do card sao do cliente). @italo tem credito infinito e
 // nunca desconta; qualquer outra conta gasta 1 credito de
 // db.adCredits[userId] por anuncio. Sem anuncio ativo do placement,
 // sai o house ad abaixo (nunca gravado em db.ads, nunca apagavel).
@@ -167,7 +167,7 @@ const HOUSE_AD = Object.freeze({
   authorUsername: null, createdAt: null,
 });
 const isAdInfiniteUser = (me) =>
-  !!me && String(me.username || '').toLowerCase() === 'italoy';
+  !!me && ['italo', 'italoy'].includes(String(me.username || '').toLowerCase());
 // Bancos antigos nao tem db.ads/db.adCredits: inicializa (e saneia)
 // sem tocar no resto. Idempotente; chamado no normalizeDb e nas
 // rotas de anuncio.
@@ -186,6 +186,38 @@ function ensureAdsDb(db) {
     else delete db.adCredits[userId];
   }
   return db;
+}
+
+// v37 (dono 29/12): @italoy vira @italo com Premium. Idempotente:
+// so renomeia se @italo nao existir; Premium de 10 anos sem encurtar
+// um prazo maior ja existente. Credito infinito de anuncios segue
+// a conta (isAdInfiniteUser aceita o @ novo). Retorna se mudou algo
+// (o construtor persiste na hora).
+function applyOwnerItalo(db) {
+  const accounts = db.accounts || [];
+  const owner = accounts.find(a =>
+    String(a.username || '').toLowerCase() === 'italoy');
+  const taken = accounts.some(a =>
+    String(a.username || '').toLowerCase() === 'italo');
+  let changed = false;
+  const target = owner && !taken ? owner
+    : accounts.find(a => String(a.username || '').toLowerCase() === 'italo');
+  if (owner && !taken) { owner.username = 'italo'; changed = true; }
+  if (target) {
+    const now = Date.now();
+    const until = now + 3650 * 24 * 60 * 60 * 1000;
+    if (target.premiumTier !== 'premium' ||
+        !(Date.parse(target.premiumExpiresAt || '') >= until)) {
+      target.premiumTier = 'premium';
+      if (!target.premiumActivatedAt)
+        target.premiumActivatedAt = new Date(now).toISOString();
+      if (!(Date.parse(target.premiumExpiresAt || '') >= until))
+        target.premiumExpiresAt = new Date(until).toISOString();
+      target.premiumDurationDays = 3650;
+      changed = true;
+    }
+  }
+  return changed;
 }
 // Credito SO do proprio usuario; anonimo = null. Nunca expoe o
 // mapa db.adCredits nem saldo de terceiro.
@@ -332,6 +364,7 @@ export class ScorpState {
         this.db = freshDb();
       }
       this.normalizeDb();
+      if (this.dbDirtyOnLoad) await this.save({ bump: false });
     });
   }
 
@@ -344,6 +377,7 @@ export class ScorpState {
     db.tickets = db.tickets || []; db.lgpdRequests = db.lgpdRequests || [];
     db.apiKeys = db.apiKeys || []; db.userMeta = db.userMeta || {};
     ensureAdsDb(db); // v36: db.ads/db.adCredits em banco antigo
+    this.dbDirtyOnLoad = applyOwnerItalo(db); // v37: @italoy -> @italo + Premium
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
     // Rotacao unica (QA 23:23): streamKey vazou no /api/state anonimo
     // antes da v31; invalida qualquer chave existente uma vez.
@@ -1442,7 +1476,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 36, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 37, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -1681,8 +1715,8 @@ export class ScorpState {
           { 'X-State-Updated-At': db.updatedAt });
       }
       /* Anuncios v36: GET publico por placement (auth opcional),
-         POST com credito (@italoy infinito, outros 1 por anuncio)
-         e DELETE do dono/@italoy. Nao cria post: nada entra no
+         POST com credito (@italo infinito, outros 1 por anuncio)
+         e DELETE do dono/@italo. Nao cria post: nada entra no
          feed/state. placement 'search' = Pesquisa, abaixo da
          barra Explorar/Assuntos e acima dos assuntos. */
       if (path === '/api/ads' && req.method === 'GET') {
