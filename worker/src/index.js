@@ -69,6 +69,8 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v51: lote forro/motos/Trump-Cuba-Lula (novela Hanna segurada:
+// parece menor). Algoritmo de entrega e do cliente (site/app).
 // v50: lote de 4 memes novos (grau real, Trump/Cuba,
 // novela, forro/funk), sem credito/sem crianca.
 // v49: lote de 4 (politica Cuba/EUA, policia, grau, musica),
@@ -952,6 +954,21 @@ const CATEGORY_SEED_POSTS_5 = [
    'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/2083b882b5a4e7c7e4e8',
    '2026-12-30T06:17:00.000Z'],
 ];
+// v51 (dono 30/12): lote novo, sem credito, sem crianca.
+const CATEGORY_SEED_POSTS_6 = [
+  ['p_cat_20261230_trump_cuba_lula', 'scorpnoticias',
+   'Lula teme escalada entre EUA e Cuba, diz o Itamaraty',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/dc67bc474f1bc20bb688',
+   '2026-12-30T06:30:00.000Z'],
+  ['p_cat_20261230_dupla_motos', 'scorpbrasil',
+   'A dupla: Ducati e BMW lado a lado',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0688cd88c9d3e331c398',
+   '2026-12-30T06:29:00.000Z'],
+  ['p_cat_20261230_show_forro', 'scorpmusica',
+   'Show de forró lotado: o paredão ligou sozinho',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8bed0040c46047d0097c',
+   '2026-12-30T06:28:00.000Z'],
+];
 function applyCategorySeedPosts(db) {
   let changed = false;
   for (const [flag, list] of [
@@ -959,7 +976,8 @@ function applyCategorySeedPosts(db) {
     ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
     ['categorySeed20261230c', CATEGORY_SEED_POSTS_3],
     ['categorySeed20261230d', CATEGORY_SEED_POSTS_4],
-    ['categorySeed20261230e', CATEGORY_SEED_POSTS_5]]) {
+    ['categorySeed20261230e', CATEGORY_SEED_POSTS_5],
+    ['categorySeed20261230f', CATEGORY_SEED_POSTS_6]]) {
   if (db[flag]) continue;
   db.state.posts = db.state.posts || [];
   const have = new Set(db.state.posts.map(x => x && x.id));
@@ -1066,7 +1084,7 @@ export class ScorpState {
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
     const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
-    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46+v48+v49+v50
+    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46+v48+v49+v50+v51
     this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
       dirtyOfficials || dirtyInvites || dirtyCatSeed;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
@@ -2537,7 +2555,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 50, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 51, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista
