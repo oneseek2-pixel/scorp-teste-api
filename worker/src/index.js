@@ -69,6 +69,8 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v45: semeadura unica dos 4 primeiros posts de categoria
+// (3 @scorpbrasil + 1 @scorpmemes, sem credito de fonte).
 // v44: post de categoria (category/categoryFeed/sourceCredit so
 // de conta oficial ou @italo; comum nao forja, campos removidos),
 // preferencia receiveCategoryContent (padrao true; cadastro,
@@ -827,6 +829,52 @@ function sanitizeCategoryFields(post, author) {
   if (credit) post.sourceCredit = credit; else delete post.sourceCredit;
   return post;
 }
+// v45 (dono 30/12): primeiros posts de categoria nas contas
+// oficiais ja criadas, sem credito de fonte e sem identidade no
+// feed (category/categoryFeed derivados do @ oficial). Brasil
+// com mais peso: 3 dos 4 em @scorpbrasil, 1 em @scorpmemes.
+// Semeadura unica (flag): apagar depois nao ressuscita.
+const CATEGORY_SEED_POSTS = [
+  ['p_cat_20261230_lagarto', 'scorpbrasil',
+   'O lagarto correndo no carro',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/f7e941a25ad405d72042',
+   '2026-12-30T05:36:00.000Z'],
+  ['p_cat_20261230_cachorros', 'scorpbrasil',
+   'A reação deles diz tudo',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/9d105dab57afa37f1a34',
+   '2026-12-30T05:35:00.000Z'],
+  ['p_cat_20261230_banho', 'scorpbrasil',
+   'Banho de mangueira do jeitinho que ele gosta',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e4c31a2381730a817837',
+   '2026-12-30T05:34:00.000Z'],
+  ['p_cat_20261230_gatos', 'scorpmemes',
+   'Os gatinhos na praia à noite',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/7176d4532542db4b2039',
+   '2026-12-30T05:33:00.000Z'],
+];
+function applyCategorySeedPosts(db) {
+  if (db.categorySeed20261230) return false;
+  db.state.posts = db.state.posts || [];
+  const have = new Set(db.state.posts.map(x => x && x.id));
+  for (const [id, handle, content, url, createdAt]
+       of CATEGORY_SEED_POSTS) {
+    if (have.has(id)) continue;
+    const author = (db.accounts || []).find(a =>
+      String(a.username || '').toLowerCase() === handle &&
+      a.officialScorp === true);
+    if (!author) continue;
+    const post = { id, authorId: author.id, content,
+      media: [{ type: 'video', url }], replyPolicy: 'todos',
+      createdAt, likesCount: 0, repostsCount: 0,
+      bookmarksCount: 0, viewsCount: 0, likedByUserIds: [],
+      repostedByUserIds: [], bookmarkedByUserIds: [],
+      viewedByUserIds: [], comments: [] };
+    sanitizeCategoryFields(post, author);
+    db.state.posts.push(post);
+  }
+  db.categorySeed20261230 = true;
+  return true;
+}
 const pubUser = (a, viewerId) => ({
   id: a.id, name: a.name, username: a.username,
   email: viewerId === a.id ? a.email : '', phone: '',
@@ -910,8 +958,9 @@ export class ScorpState {
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
     const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
+    const dirtyCatSeed = applyCategorySeedPosts(db); // v45
     this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
-      dirtyOfficials || dirtyInvites;
+      dirtyOfficials || dirtyInvites || dirtyCatSeed;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
     // Rotacao unica (QA 23:23): streamKey vazou no /api/state anonimo
     // antes da v31; invalida qualquer chave existente uma vez.
@@ -2341,7 +2390,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 44, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 45, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista

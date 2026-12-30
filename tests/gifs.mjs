@@ -65,7 +65,7 @@ globalThis.fetch = async (url, opts) => {
   ] });
 };
 
-ok('health version=44', (await j('GET', '/api/health')).data.version === 44);
+ok('health version=45', (await j('GET', '/api/health')).data.version === 45);
 
 // trending publico (sem token), normalizado e filtrado
 const trend = await j('GET', '/api/gifs');

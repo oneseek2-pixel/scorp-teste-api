@@ -45,7 +45,7 @@ const reg = (u) => j('POST', '/api/auth/register', { name: u, username: u,
   email: u + '@exemplo.com', birthDate: '1990-01-01', password: 'segredo1' });
 
 const health = await j('GET', '/api/health');
-ok('health version=44', health.data.version === 44, JSON.stringify(health.data));
+ok('health version=45', health.data.version === 45, JSON.stringify(health.data));
 const a = await reg('ana_convite'), b = await reg('bia_convite');
 ok('cadastros ok', a.status === 200 && b.status === 200,
   JSON.stringify([a.status, b.status]));
