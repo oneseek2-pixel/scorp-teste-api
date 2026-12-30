@@ -90,7 +90,9 @@ const PREMIUM_BENEFITS = [
 ];
 const isInviteEligible = (a) => !!a && !a.officialScorp &&
   a.pwAlgo !== 'locked-official';
-// v41: apagar mensagem de DM p/ os dois (DELETE /api/dm/messages,
+// v42: video 185s (Space anonimo/reacoes/posts compartilhados/
+// link de Space, digitando, grupo fixadas multiplas/settings/
+// adicionar membro/desaparecer, datas reais). v41: apagar DM p/ os dois (DELETE /api/dm/messages,
 // so o remetente) com tombstone anti-ressurreicao em
 // state.deletedMessageIds + conv.deletedMessageIds: mergeSync
 // ignora id tombstonado (cache velho do remetente nao revive) e
@@ -106,6 +108,16 @@ const isInviteEligible = (a) => !!a && !a.officialScorp &&
 function scorpLinkPostIds(text) {
   const ids = [], seen = new Set();
   const re = /(?<![A-Za-z0-9.-])(?:https?:\/\/)?(?:scorpx\.pages\.dev|scorp-teste\.pages\.dev)(?:\/[^\s#]*)?#?\/(?:curtos|post)\/([A-Za-z0-9_-]+)|(?<![\w.\-/])#\/(?:curtos|post)\/([A-Za-z0-9_-]+)/gi;
+  let m;
+  while ((m = re.exec(String(text || '')))) {
+    const id = m[1] || m[2];
+    if (id && !seen.has(id)) { seen.add(id); ids.push(id); }
+  }
+  return ids;
+}
+function scorpLinkSpaceIds(text) {
+  const ids = [], seen = new Set();
+  const re = /(?<![A-Za-z0-9.-])(?:https?:\/\/)?(?:scorpx\.pages\.dev|scorp-teste\.pages\.dev)(?:\/[^\s#]*)?#?\/space\/([A-Za-z0-9_-]+)|(?<![\w.\-/])#\/space\/([A-Za-z0-9_-]+)/gi;
   let m;
   while ((m = re.exec(String(text || '')))) {
     const id = m[1] || m[2];
@@ -677,6 +689,12 @@ function base64ToBytes(b64) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
 }
+const monthYearPt = (iso) => {
+  const t = Date.parse(iso || '');
+  if (!t) return '';
+  return new Date(t).toLocaleDateString('pt-BR',
+    { month: 'long', year: 'numeric', timeZone: 'America/Fortaleza' });
+};
 const pubUser = (a, viewerId) => ({
   id: a.id, name: a.name, username: a.username,
   email: viewerId === a.id ? a.email : '', phone: '',
@@ -684,7 +702,9 @@ const pubUser = (a, viewerId) => ({
   bannerColor: a.bannerColor || null, official: a.officialScorp === true,
   affiliatedTo: a.affiliatedTo || null,
   location: a.location || '', website: a.website || '',
-  birthDate: viewerId === a.id ? (a.birthDate || '') : '', joinedDate: 'dezembro de 2026',
+  birthDate: viewerId === a.id ? (a.birthDate || '') : '',
+  joinedDate: monthYearPt(a.createdAt), joinedAt: a.createdAt || null,
+  verifiedSince: monthYearPt(a.premiumActivatedAt) || null,
   verified: verifiedOut(a), followersCount: a._followersCount||0, followingCount: a._followingCount||0,
   premiumTier: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? 'premium' : 'none', premiumExpiresAt: a.premiumExpiresAt || null, premiumActivatedAt: a.premiumActivatedAt || null, premiumDurationDays: a.premiumDurationDays || null,
   profileRing: (a.premiumTier === 'premium' && a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now()) ? (a.profileRing || null) : null,
@@ -711,6 +731,7 @@ export class ScorpState {
     this.db = null;
     this.chunks = {};      // uploads em partes, efêmero (instância)
     this.spaceAudio = {};  // áudio de Space ao vivo, efêmero (instância)
+    this.typing = new Map(); // v42: digitando efemero, expira 6s
     this.callSignals = {}; // sinalizacao WebRTC da Reuniao na DM, efemero
     this.recMeta = {};     // cache da meta de gravações (persistida no storage)
     this.rlBuckets = new Map();
@@ -905,7 +926,16 @@ export class ScorpState {
     }
   }
   async loadRoomMsgs(roomId) {
-    if (this.roomMsgs.has(roomId)) return this.roomMsgs.get(roomId);
+    if (this.roomMsgs.has(roomId)) {
+      const cached = this.roomMsgs.get(roomId);
+      const alive = cached.filter(m => !m.expiresAt ||
+        Date.parse(m.expiresAt) > Date.now());
+      if (alive.length !== cached.length) {
+        this.roomMsgs.set(roomId, alive);
+        await this.saveRoomMsgs(roomId);
+      }
+      return this.roomMsgs.get(roomId);
+    }
     const stored = await this.ctx.storage.get('roommsgs:' + roomId);
     const msgs = Array.isArray(stored) ? stored : [];
     this.roomMsgs.set(roomId, msgs);
@@ -1021,6 +1051,13 @@ export class ScorpState {
       memberCount: (room.members || []).length,
       joined: !!role, role,
       pinnedMessage: role ? (room.pinnedMessage || null) : null,
+      pinnedMessages: role ? (room.pinnedMessages ||
+        (room.pinnedMessage ? [room.pinnedMessage] : [])) : [],
+      disappearingSec: room.disappearingSec || 0,
+      theme: room.theme || null,
+      mutedByMe: !!(me && (room.members || [])
+        .find(m => m.id === me.id)?.muted),
+      inviteEnabled: !!room.inviteCode,
       inviteCode: (me && room.ownerId === me.id) ? (room.inviteCode || null) : null,
       preview: !role && (room.visibility === 'public' || !!opts.inviteValid),
       canJoin: !role && (room.visibility === 'public' || !!opts.inviteValid),
@@ -1107,7 +1144,8 @@ export class ScorpState {
       authorNameSticker: nameStickerOut(a),
       location: msg.location || null,
       poll, checklist,
-      text: msg.text, at: msg.at, seq: msg.seq, reactions };
+      text: msg.text, at: msg.at, seq: msg.seq, reactions,
+      expiresAt: msg.expiresAt || null };
   }
   findRoom(idOrHandle) {
     const key = String(idOrHandle || '');
@@ -1282,7 +1320,21 @@ export class ScorpState {
      (igual ou nao) nao duplica nem sobrescreve. Media propria
      existente fica; a referencia entra mesmo assim. */
   attachScorpVideoLink(post, authorId, lookup) {
-    if (!post || post.originalPostId || !authorId) return post;
+    if (!post || !authorId) return post;
+    // v42: link de Space vira card (spaceId) se o Space existe e o
+    // autor pode ve-lo (publico ou participante); privado alheio nao.
+    if (!post.spaceId) {
+      const t0 = [post.content, post.text]
+        .filter(x => typeof x === 'string').join('\n');
+      for (const sid of scorpLinkSpaceIds(t0)) {
+        const sp = (this.db.state.spaces || []).find(x => x && x.id === sid);
+        if (!sp || (this.db.state.deletedSpaceIds || []).includes(sid)) continue;
+        if (spaceIsPrivate(sp) && !spaceRoleOf(sp, authorId)) continue;
+        post.spaceId = sid;
+        break;
+      }
+    }
+    if (post.originalPostId) return post;
     const text = [post.content, post.text]
       .filter(x => typeof x === 'string').join('\n');
     if (!text) return post;
@@ -1419,7 +1471,18 @@ export class ScorpState {
       // Sem isso o /api/state vazava titulo/participantes/chat do
       // privado inteiro p/ qualquer logado (e p/ anonimo).
       spaces: (st.spaces || []).filter(sp => sp &&
-        (!spaceIsPrivate(sp) || !!spaceRoleOf(sp, myId))),
+        (!spaceIsPrivate(sp) || !!spaceRoleOf(sp, myId)))
+        .map(sp => {
+          // v42: ouvinte anonimo nao aparece p/ ninguem (nem host);
+          // so ele mesmo se ve e todos veem a contagem anonima.
+          const parts = sp.participants || [];
+          const anon = parts.filter(x => x && x.anonymous &&
+            (x.userId || x.id) !== myId);
+          if (!anon.length) return sp;
+          return { ...sp, anonymousCount: anon.length,
+            participants: parts.filter(x => !(x && x.anonymous &&
+              (x.userId || x.id) !== myId)) };
+        }),
       notifications: mine(st.notifications, ['recipientId']),
       creatorTips: mine(st.creatorTips, ['creatorId', 'senderId']),
       creatorSubscriptions: mine(st.creatorSubscriptions,
@@ -1778,6 +1841,24 @@ export class ScorpState {
               }
               next[f] = [...known.values()];
             }
+            // v42: reacao (coracao) e post compartilhado proprios.
+            for (const f of ['reactions', 'sharedPosts']) {
+              if (!Array.isArray(clean[f])) continue;
+              const known = new Map((prev[f] || [])
+                .filter(x => x && x.id).map(x => [x.id, x]));
+              for (const m of clean[f]) {
+                if (!m || !m.id) continue;
+                if (f === 'sharedPosts') {
+                  const pid = String(m.postId || '');
+                  const target = (s.posts || []).find(x => x && x.id === pid);
+                  if (!target || !this.canSeePost(target, myId)) continue;
+                }
+                const old = known.get(m.id);
+                if (old) { if (ownOf(old)) known.set(m.id, { ...old, ...forceIdentity(m) }); }
+                else if (ownOf(m)) known.set(m.id, forceIdentity(m));
+              }
+              next[f] = [...known.values()].slice(-200);
+            }
             if (Array.isArray(clean.listeners)) {
               const idOf = (x) => typeof x === 'string' ? x
                 : (x && (x.userId || x.id));
@@ -1794,7 +1875,17 @@ export class ScorpState {
               if (next.listeners === undefined) next.listeners = prevListeners;
             }
             map.set(item.id, next);
-          } else map.set(item.id, { ...prev, ...clean, hostId: host });
+          } else {
+            const mergedSpace = { ...prev, ...clean, hostId: host };
+            // v42: ate 10 oradores alem do host; excedente volta a ouvinte.
+            let speakers = 0;
+            mergedSpace.participants = (mergedSpace.participants || []).map(x => {
+              if (!x || !['cohost', 'speaker'].includes(x.role)) return x;
+              speakers++;
+              return speakers > 10 ? { ...x, role: 'listener' } : x;
+            });
+            map.set(item.id, mergedSpace);
+          }
           continue;
         }
         if (['creatorTips','creatorSubscriptions','creatorPayouts'].includes(c)) {
@@ -2014,7 +2105,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 41, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 42, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -2062,6 +2153,7 @@ export class ScorpState {
           bio: String(body.bio || '').slice(0, 500),
           avatar: typeof body.avatar === 'string' && body.avatar.length <= 3_000_000 ? body.avatar : './assets/default_avatar.svg',
           birthYear, ageVerified: birthYear !== null,
+          createdAt: new Date().toISOString(),
           publicKeyJwk: body.publicKeyJwk || null, ...(await hashPw(String(body.password))) };
         a.inviteCode = newInviteCode(db); // v40: codigo de convite
         db.accounts.push(a);
@@ -3297,6 +3389,44 @@ export class ScorpState {
           truncated: !!meta.truncated,
           limits: { maxChars: REC_MAX_CHARS, retentionDays: 30 } });
       }
+      /* ---- Digitando (v42, efemero na instancia) ---- */
+      if (path === '/api/typing') {
+        if (!me) return send(401, { error: 'Faça login.' });
+        await this.ensureRooms();
+        const canTypeIn = (id) => {
+          if (typeof id !== 'string' || !id || id.length > 200) return false;
+          const conv = (db.state.conversations || []).find(c =>
+            c && c.id === id);
+          if (conv) return (conv.participantIds || []).includes(me.id);
+          const room = this.roomsData.rooms.find(r => r.id === id);
+          return !!room && !!this.roomRole(room, me.id);
+        };
+        const nowMs = Date.now();
+        for (const [k, v] of this.typing)
+          if (nowMs - v.at > 6000) this.typing.delete(k);
+        if (req.method === 'POST') {
+          const id = String(body.id || '');
+          if (!canTypeIn(id))
+            return send(403, { error: 'Conversa não encontrada.' });
+          if (body.typing === false) this.typing.delete(id + ':' + me.id);
+          else this.typing.set(id + ':' + me.id,
+            { id, userId: me.id, name: me.name, at: nowMs });
+          return send(200, { ok: true });
+        }
+        if (req.method === 'GET') {
+          const ids = String(url.searchParams.get('ids') || '')
+            .split(',').filter(Boolean).slice(0, 100);
+          const out = {};
+          for (const id of ids) {
+            if (!canTypeIn(id)) continue;
+            const who = [...this.typing.values()]
+              .filter(v => v.id === id && v.userId !== me.id)
+              .map(v => ({ userId: v.userId, name: v.name }));
+            if (who.length) out[id] = who;
+          }
+          return send(200, { typing: out });
+        }
+      }
       /* ---- Grupos e canais na DM (v11) ----
          v15: privado sem convite = 404 puro p/ nao-membro; com convite
          valido = previa (chat + Entrar). Publico nao-membro = previa.
@@ -3367,7 +3497,7 @@ export class ScorpState {
           return send(200, { rooms: visible.slice(0, 200).map(r => this.roomSummary(r, me)) });
         }
         // v16: + members/:id/nickname e messages/:id/(vote|options|check)
-        const roomM = /^\/api\/rooms\/([^/]+)(?:\/(join|leave|messages|pin|invite|members)(?:\/([^/]+)(?:\/(react|role|nickname|vote|options|check))?)?)?$/.exec(path);
+        const roomM = /^\/api\/rooms\/([^/]+)(?:\/(join|leave|messages|pin|invite|members|settings)(?:\/([^/]+)(?:\/(react|role|nickname|vote|options|check))?)?)?$/.exec(path);
         if (!roomM) return notFound();
         const room = this.findRoom(decodeURIComponent(roomM[1]));
         if (!room) return notFound();
@@ -3517,6 +3647,53 @@ export class ScorpState {
           }
           return send(200, { room: this.roomSummary(room, me, { inviteValid }) });
         }
+        if (sub === 'settings' && !mid && req.method === 'PATCH') {
+          if (!isMember)
+            return send(403, { error: 'Entre no grupo ou canal.' });
+          if (body.muted !== undefined) {
+            const mine = room.members.find(m => m.id === me.id);
+            if (mine) mine.muted = body.muted === true;
+          }
+          const adminFields = ['disappearingSec', 'theme']
+            .some(k => body[k] !== undefined);
+          if (adminFields) {
+            if (!['owner', 'admin'].includes(role))
+              return send(403, { error: 'Só o dono e admins mudam tema e mensagens que desaparecem.' });
+            if (body.disappearingSec !== undefined) {
+              if (![0, 3600, 86400, 604800].includes(Number(body.disappearingSec)))
+                return send(400, { error: 'Prazo inválido: 0, 1 hora, 1 dia ou 7 dias.' });
+              room.disappearingSec = Number(body.disappearingSec);
+            }
+            if (body.theme !== undefined) {
+              const t = body.theme === null ? null : String(body.theme);
+              if (t !== null && !/^[a-z0-9-]{1,40}$/.test(t))
+                return send(400, { error: 'Tema inválido.' });
+              room.theme = t;
+            }
+          }
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('settings', room.id);
+          return send(200, { room: this.roomSummary(room, me) });
+        }
+        if (sub === 'members' && !mid && req.method === 'POST') {
+          const canAdd = room.kind === 'group' ? isMember
+            : ['owner', 'admin'].includes(role);
+          if (!canAdd)
+            return send(403, { error: 'Você não pode adicionar membros aqui.' });
+          const target = db.accounts.find(a => a.id === String(body.userId || ''));
+          if (!target) return send(404, { error: 'Pessoa não encontrada.' });
+          if ((room.members || []).some(m => m.id === target.id))
+            return send(409, { error: 'Essa pessoa já é membro.' });
+          if ((room.members || []).length >= 1024)
+            return send(409, { error: 'Grupo cheio (1024 membros).' });
+          room.members.push({ id: target.id, role: 'member',
+            joinedAt: new Date().toISOString() });
+          room.updatedAt = new Date().toISOString();
+          await this.saveRooms();
+          this.emitRooms('member-added', room.id);
+          return send(201, { room: this.roomSummary(room, me) });
+        }
         if (sub === 'pin' && !mid && req.method === 'POST') {
           if (!['owner', 'admin', 'moderator'].includes(role))
             return send(403, { error: 'Só o dono, admins e moderadores fixam mensagens.' });
@@ -3526,7 +3703,11 @@ export class ScorpState {
           const msgs = await this.loadRoomMsgs(room.id);
           const msg = msgs.find(m => m.id === messageId);
           if (!msg) return send(404, { error: 'Mensagem não encontrada nesta sala.' });
-          room.pinnedMessage = this.roomPinnedSnapshot(msg);
+          const snap = this.roomPinnedSnapshot(msg);
+          room.pinnedMessages = [...(room.pinnedMessages ||
+            (room.pinnedMessage ? [room.pinnedMessage] : []))
+            .filter(x => x.id !== snap.id), snap].slice(-20);
+          room.pinnedMessage = snap;
           room.updatedAt = new Date().toISOString();
           await this.saveRooms();
           this.emitRooms('pinned', room.id);
@@ -3536,12 +3717,17 @@ export class ScorpState {
         if (sub === 'pin' && !mid && req.method === 'DELETE') {
           if (!['owner', 'admin', 'moderator'].includes(role))
             return send(403, { error: 'Só o dono, admins e moderadores desafixam mensagens.' });
-          room.pinnedMessage = null;
+          const unpinId = String(body.messageId || '');
+          room.pinnedMessages = unpinId
+            ? (room.pinnedMessages || []).filter(x => x.id !== unpinId)
+            : [];
+          room.pinnedMessage =
+            room.pinnedMessages[room.pinnedMessages.length - 1] || null;
           room.updatedAt = new Date().toISOString();
           await this.saveRooms();
           this.emitRooms('unpinned', room.id);
           return send(200, { ok: true, room: this.roomSummary(room, me),
-            pinnedMessage: null });
+            pinnedMessage: room.pinnedMessage });
         }
         if (sub === 'invite' && !mid && req.method === 'POST') {
           if (room.ownerId !== me.id)
@@ -3812,6 +3998,9 @@ export class ScorpState {
             authorId: me.id, authorName: me.name, authorHandle: me.username,
             authorAvatar: me.avatar || './assets/default_avatar.svg',
             kind, text, at: new Date(atMs).toISOString(), atMs,
+            expiresAt: room.disappearingSec
+              ? new Date(atMs + room.disappearingSec * 1000).toISOString()
+              : null,
             seq: room.nextSeq = (room.nextSeq || 1), reactions: {},
             imageUrl, imageW, imageH, attachment, location, poll, checklist,
             stickerUrl, stickerSource,
@@ -3879,8 +4068,11 @@ export class ScorpState {
           if (msg.authorId !== me.id &&
               !['owner', 'admin', 'moderator'].includes(role))
             return send(403, { error: 'Só o autor, o dono, admins e moderadores apagam a mensagem.' });
+          room.pinnedMessages = (room.pinnedMessages || [])
+            .filter(x => x.id !== mid);
           if (room.pinnedMessage && room.pinnedMessage.id === mid)
-            room.pinnedMessage = null;
+            room.pinnedMessage =
+              room.pinnedMessages[room.pinnedMessages.length - 1] || null;
           const remaining = msgs.filter(m => m.id !== mid);
           this.roomMsgs.set(room.id, remaining);
           // v16: apaga imagem/anexo junto, salvo se outra mensagem
