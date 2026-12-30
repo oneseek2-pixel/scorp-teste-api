@@ -69,6 +69,9 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v48: lote de 5 (casal, novela IA Cabelo de Boneca, mulher
+// no onibus, fofoca de subcelebridades x2), sem credito/sem
+// crianca. Brasil 3, Noticias 2.
 // v47: citar post com video: quotedPostId/quotePostId unificados
 // e validados no servidor (existe, visivel, nao e o proprio);
 // cliente mostra o video citado reproduzindo na publicacao.
@@ -882,11 +885,37 @@ const CATEGORY_SEED_POSTS_2 = [
    'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4db32e50217a917c283a',
    '2026-12-30T05:37:00.000Z'],
 ];
+// v48 (dono 30/12): lote de 5 em 5 — meme de casal, novela de
+// IA Cabelo de Boneca, mulher no onibus, fofoca de
+// subcelebridades/famosos. Sem credito, sem crianca.
+const CATEGORY_SEED_POSTS_3 = [
+  ['p_cat_20261230_casal_cedo', 'scorpbrasil',
+   'Chegando mais cedo em casa',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/aed981c11ca25580031b',
+   '2026-12-30T05:56:00.000Z'],
+  ['p_cat_20261230_cabelo_porto', 'scorpbrasil',
+   'Novela de IA: Cabelo de Boneca no Réveillon de Porto Seguro',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4c79b7a850e552e7d265',
+   '2026-12-30T05:55:00.000Z'],
+  ['p_cat_20261230_onibus_barriga', 'scorpbrasil',
+   'Dor de barriga no ônibus: crise forte, não aguentei',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/adfadefe72c83141be18',
+   '2026-12-30T05:54:00.000Z'],
+  ['p_cat_20261230_vini_jordana', 'scorpnoticias',
+   'Vini Jr. e ex-BBB Jordana foram vistos juntos',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4ec786d1a2d5dc4d9683',
+   '2026-12-30T05:53:00.000Z'],
+  ['p_cat_20261230_entrevista_fofoca', 'scorpnoticias',
+   'A entrevista que deu o que falar',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/30b00a8c228752699791',
+   '2026-12-30T05:52:00.000Z'],
+];
 function applyCategorySeedPosts(db) {
   let changed = false;
   for (const [flag, list] of [
     ['categorySeed20261230', CATEGORY_SEED_POSTS],
-    ['categorySeed20261230b', CATEGORY_SEED_POSTS_2]]) {
+    ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
+    ['categorySeed20261230c', CATEGORY_SEED_POSTS_3]]) {
   if (db[flag]) continue;
   db.state.posts = db.state.posts || [];
   const have = new Set(db.state.posts.map(x => x && x.id));
@@ -993,7 +1022,7 @@ export class ScorpState {
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
     const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
-    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46
+    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46+v48
     this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
       dirtyOfficials || dirtyInvites || dirtyCatSeed;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
@@ -2464,7 +2493,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 47, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 48, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista

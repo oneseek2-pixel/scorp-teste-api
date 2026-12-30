@@ -39,7 +39,7 @@ const j = async (method, p, body, token) => {
 };
 
 const h = await j('GET', '/api/health');
-ok('health version=47 epoch', h.data.version === 47 && h.data.epoch === '20261226zero', JSON.stringify(h.data));
+ok('health version=48 epoch', h.data.version === 48 && h.data.epoch === '20261226zero', JSON.stringify(h.data));
 
 const regA = await j('POST', '/api/auth/register',
   { name: 'Ana Sala', username: 'ana_sala', email: 'ana@sala.dev', password: 'segredo1', birthDate: '1990-05-01' });
