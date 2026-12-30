@@ -90,6 +90,62 @@ const PREMIUM_BENEFITS = [
 ];
 const isInviteEligible = (a) => !!a && !a.officialScorp &&
   a.pwAlgo !== 'locked-official';
+// v41: apagar mensagem de DM p/ os dois (DELETE /api/dm/messages,
+// so o remetente) com tombstone anti-ressurreicao em
+// state.deletedMessageIds + conv.deletedMessageIds: mergeSync
+// ignora id tombstonado (cache velho do remetente nao revive) e
+// stateFor nunca devolve mensagem tombstonada. Repetir o DELETE
+// de id ja tombstonado = 200 alreadyDeleted (idempotente).
+// v41: link de video da Scorp colado em post/comentario novo
+// (scorpx.pages.dev, scorp-teste.pages.dev ou so #/curtos/<id> /
+// #/post/<id>) anexa o video do post original visivel:
+// media=[video original] se o post novo nao tiver midia, mais
+// originalPostId/originalAuthorId p/ o cliente mostrar avatar e
+// numeros do original. Content fica como veio.
+// Ids de post citados por link da Scorp no texto, em ordem.
+function scorpLinkPostIds(text) {
+  const ids = [], seen = new Set();
+  const re = /(?<![A-Za-z0-9.-])(?:https?:\/\/)?(?:scorpx\.pages\.dev|scorp-teste\.pages\.dev)(?:\/[^\s#]*)?#?\/(?:curtos|post)\/([A-Za-z0-9_-]+)|(?<![\w.\-/])#\/(?:curtos|post)\/([A-Za-z0-9_-]+)/gi;
+  let m;
+  while ((m = re.exec(String(text || '')))) {
+    const id = m[1] || m[2];
+    if (id && !seen.has(id)) { seen.add(id); ids.push(id); }
+  }
+  return ids;
+}
+// Primeira midia de video do post (media[] tipo/mime/extensao de
+// video, ou videoUrl solto), ou [] se nao houver video.
+function videoMediaOf(post) {
+  for (const item of (Array.isArray(post?.media) ? post.media : [])) {
+    if (!item || typeof item !== 'object') continue;
+    const url = typeof item.url === 'string' ? item.url
+      : (typeof item.src === 'string' ? item.src : '');
+    if (!url) continue;
+    const kind = String(item.type || item.kind || item.mimeType ||
+      item.mime || '').toLowerCase();
+    if (kind === 'video' || kind.startsWith('video/') ||
+        /\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(url))
+      return [item];
+  }
+  if (typeof post?.videoUrl === 'string' && post.videoUrl)
+    return [{ type: 'video', url: post.videoUrl }];
+  return [];
+}
+// Remove referencias a mensagem tombstonada do preview da
+// conversa (lastMessage objeto com id, lastMessageId). Preview
+// em texto solto sem id nao da p/ atribuir: fica como o cliente
+// mandar (ele recalcula ao receber o tombstone no state).
+function scrubConvLast(conv, tomb) {
+  if (!conv) return conv;
+  if (conv.lastMessageId && tomb.has(conv.lastMessageId)) {
+    delete conv.lastMessageId; delete conv.lastMessage;
+    delete conv.lastMessageText; delete conv.preview;
+  } else if (conv.lastMessage && typeof conv.lastMessage === 'object' &&
+      conv.lastMessage.id && tomb.has(conv.lastMessage.id)) {
+    delete conv.lastMessage;
+  }
+  return conv;
+}
 function newInviteCode(db) {
   const used = new Set((db.accounts || []).map(a => a.inviteCode));
   for (let i = 0; i < 200; i++) {
@@ -1217,6 +1273,45 @@ export class ScorpState {
     return out;
   }
 
+  /* v41: post/comentario novo com link de video da Scorp no
+     content/text ganha o video do original + referencia
+     (originalPostId/originalAuthorId). So o primeiro link que
+     resolve p/ post existente, visivel p/ o autor (canSeePost,
+     fora de deletedPostIds, prova nao vaza p/ usuario real) e
+     com video; nunca o proprio post. Ja tendo originalPostId
+     (igual ou nao) nao duplica nem sobrescreve. Media propria
+     existente fica; a referencia entra mesmo assim. */
+  attachScorpVideoLink(post, authorId, lookup) {
+    if (!post || post.originalPostId || !authorId) return post;
+    const text = [post.content, post.text]
+      .filter(x => typeof x === 'string').join('\n');
+    if (!text) return post;
+    const del = new Set(this.db.state.deletedPostIds || []);
+    const handleOf = (id) => {
+      const a = (this.db.accounts || []).find(x => x.id === id);
+      if (a) return a.username;
+      const u = (this.db.state.users || []).find(x => x && x.id === id);
+      return u && u.username;
+    };
+    const authorDisposable = isDisposableHandle(handleOf(authorId));
+    for (const id of scorpLinkPostIds(text)) {
+      if (id === post.id || del.has(id)) continue;
+      const orig = lookup(id);
+      if (!orig || orig.id === post.id || orig.deleted) continue;
+      if (!this.canSeePost(orig, authorId)) continue;
+      if (!authorDisposable &&
+          isDisposableHandle(handleOf(orig.authorId))) continue;
+      const vid = videoMediaOf(orig);
+      if (!vid.length) continue;
+      if (!Array.isArray(post.media) || !post.media.length)
+        post.media = vid.map(m => ({ ...m }));
+      post.originalPostId = orig.id;
+      post.originalAuthorId = orig.authorId || null;
+      return post;
+    }
+    return post;
+  }
+
   stateFor(me) {
     const st = this.db.state;
     const myId = me ? me.id : '';
@@ -1291,10 +1386,35 @@ export class ScorpState {
         delete copy.premiumRedeemedToken; delete copy.inviteCode;
         return copy;
       }),
+      /* v41: mensagem tombstonada nunca sai, nem se algum sync
+         antigo a tiver gravado de volta no banco; o cliente
+         recebe os tombstones das PROPRIAS conversas em
+         deletedMessageIds p/ purgar o cache local. */
       conversations: (st.conversations || []).filter(c =>
         c && Array.isArray(c.participantIds) &&
         c.participantIds.includes(myId) &&
-        c.declinedForUserId !== myId),
+        c.declinedForUserId !== myId).map(c => {
+        const global = new Set(st.deletedMessageIds || []);
+        const tomb = new Set([...global,
+          ...(c.deletedMessageIds || [])]);
+        if (!tomb.size) return c;
+        // Tombstone global legado so entra na conversa se a
+        // mensagem (ainda gravada) for dela.
+        const own = new Set(c.deletedMessageIds || []);
+        for (const m of c.messages || [])
+          if (m && global.has(m.id)) own.add(m.id);
+        return scrubConvLast({ ...c,
+          messages: (c.messages || []).filter(m =>
+            m && !tomb.has(m.id)),
+          deletedMessageIds: [...own] }, tomb);
+      }),
+      deletedMessageIds: [...new Set((st.conversations || [])
+        .filter(c => c && Array.isArray(c.participantIds) &&
+          c.participantIds.includes(myId))
+        .flatMap(c => [...(c.deletedMessageIds || []),
+          ...(c.messages || []).filter(m => m &&
+            (st.deletedMessageIds || []).includes(m.id))
+            .map(m => m.id)]))],
       // Space privado so p/ host/participantes; publico normal.
       // Sem isso o /api/state vazava titulo/participantes/chat do
       // privado inteiro p/ qualquer logado (e p/ anonimo).
@@ -1321,8 +1441,12 @@ export class ScorpState {
       // liveStudio guarda streamKey: so o do proprio dono sai.
       liveStudio: (myId && st.liveStudio && st.liveStudio[myId])
         ? { [myId]: st.liveStudio[myId] } : {},
-      userPreferences: (this.db.userPrefs && this.db.userPrefs[myId]) || {},
-      settings: (this.db.userSettings && this.db.userSettings[myId]) || {},
+      /* v41: preferencias (incl. dmBackgrounds) so do dono;
+         anonimo nao herda a gaveta vazia ''. */
+      userPreferences: (myId && this.db.userPrefs &&
+        this.db.userPrefs[myId]) || {},
+      settings: (myId && this.db.userSettings &&
+        this.db.userSettings[myId]) || {},
       currentUserId: myId };
   }
 
@@ -1417,6 +1541,11 @@ export class ScorpState {
               (clean.oscixReplyTo || clean.agentReplyTo) &&
               (s.posts || []).some(x => x.id === (clean.oscixReplyTo || clean.agentReplyTo));
             if (clean.authorId !== myId && !isOscixReply) continue;
+            // v41: link de video da Scorp no post novo (incl.
+            // comentario com replyToId) anexa o video original.
+            this.attachScorpVideoLink(clean, clean.authorId,
+              id => map.get(id) ||
+                (s.posts || []).find(x => x && x.id === id));
             map.set(item.id, clean);
           } else {
             /* v35: autor tambem nao sobrescreve interacao com
@@ -1469,8 +1598,13 @@ export class ScorpState {
             if (Array.isArray(clean.comments)) {
               const known = new Map((prev.comments || []).map(x => [x.id, x]));
               for (const cm of clean.comments)
-                if (cm && cm.id && (known.has(cm.id) || cm.authorId === myId))
+                if (cm && cm.id && (known.has(cm.id) || cm.authorId === myId)) {
+                  if (!known.has(cm.id))
+                    this.attachScorpVideoLink(cm, myId,
+                      id => map.get(id) ||
+                        (s.posts || []).find(x => x && x.id === id));
                   known.set(cm.id, known.get(cm.id) || cm);
+                }
               next.comments = [...known.values()];
               next.repliesCount = next.comments.length;
             }
@@ -1481,15 +1615,37 @@ export class ScorpState {
         if (c === 'conversations') {
           const parts = prev ? prev.participantIds : clean.participantIds;
           if (!Array.isArray(parts) || !parts.includes(myId)) continue;
-          const known = new Map(((prev && prev.messages) || []).map(m => [m.id, m]));
-          const msgs = [];
+          /* v41 anti-ressurreicao: id tombstonado (global ou da
+             conversa) nao volta nem pelo cache velho do
+             remetente. Conhecidas do servidor sao preservadas
+             mesmo se o sync omitir (omitir nao apaga; apagar e
+             o DELETE /api/dm/messages); novas so do remetente.
+             deletedMessageIds da conversa e do servidor: cliente
+             nao forja tombstone pelo campo da conversa. */
+          const tomb = new Set([...(s.deletedMessageIds || []),
+            ...((prev && prev.deletedMessageIds) || [])]);
+          const prevMsgs = ((prev && prev.messages) || [])
+            .filter(m => m && m.id);
+          const known = new Map(prevMsgs
+            .filter(m => !tomb.has(m.id)).map(m => [m.id, m]));
+          const byId = new Map(known);
+          const newMsgs = [];
           for (const m of (clean.messages || [])) {
-            if (!m || !m.id) continue;
-            if (known.has(m.id)) msgs.push({ ...known.get(m.id), read: m.read, reaction: m.reaction });
-            else if ((m.senderId || m.authorId) === myId) msgs.push(m);
+            if (!m || !m.id || tomb.has(m.id)) continue;
+            if (known.has(m.id))
+              byId.set(m.id, { ...known.get(m.id),
+                read: m.read, reaction: m.reaction });
+            else if ((m.senderId || m.authorId) === myId) {
+              byId.set(m.id, m); newMsgs.push(m);
+            }
           }
-          const conv = { ...prev, ...clean, participantIds: parts,
-            messages: msgs.length ? msgs : ((prev && prev.messages) || []) };
+          const msgs = [...byId.values()];
+          const conv = scrubConvLast({ ...prev, ...clean,
+            participantIds: parts, messages: msgs,
+            deletedMessageIds: [...new Set([
+              ...((prev && prev.deletedMessageIds) || []),
+              ...prevMsgs.filter(m => tomb.has(m.id))
+                .map(m => m.id)])] }, tomb);
           const senders = [...new Set(conv.messages.map(m => m.senderId || m.authorId).filter(Boolean))];
           // Solicitacao DM (v32): aceitar/recusar persiste.
           // Antes o aceite do bundle (isRequest=false,
@@ -1501,7 +1657,7 @@ export class ScorpState {
           // solicitacao p/ quem recusou.
           delete conv.declinedForUserId; delete conv.declinedAt;
           if (prev && prev.declinedForUserId) {
-            const newFromOther = msgs.some(m => !known.has(m.id) &&
+            const newFromOther = newMsgs.some(m =>
               (m.senderId || m.authorId) !== prev.declinedForUserId);
             if (newFromOther) {
               conv.isRequest = true;
@@ -1670,6 +1826,11 @@ export class ScorpState {
           const merged = { ...prev, ...clean };
           if (!ownerOf(merged))
             merged[c === 'reports' ? 'reporterId' : 'userId'] = myId;
+          // v41: agendado novo com link de video ja nasce com a
+          // referencia (publicar depois nao reprocessa).
+          if (c === 'scheduledPosts' && !prev)
+            this.attachScorpVideoLink(merged, myId,
+              id => (s.posts || []).find(x => x && x.id === id));
           map.set(item.id, merged);
           continue;
         }
@@ -1743,6 +1904,21 @@ export class ScorpState {
         const incoming = delGuard[k] ? body[k].filter(delGuard[k]) : body[k];
         s[k] = [...new Set([...(s[k] || []), ...incoming])];
       }
+    /* v41: tombstone de DM (endpoint ou sync do remetente)
+       remove a mensagem da conversa p/ os dois e fica gravado
+       nela; sync velho depois nao ressuscita (merge acima). */
+    if ((s.deletedMessageIds || []).length) {
+      const tomb = new Set(s.deletedMessageIds);
+      for (const cv of s.conversations || []) {
+        if (!cv || !Array.isArray(cv.messages)) continue;
+        const hit = cv.messages.filter(m => m && tomb.has(m.id));
+        if (!hit.length) continue;
+        cv.messages = cv.messages.filter(m => m && !tomb.has(m.id));
+        cv.deletedMessageIds = [...new Set([
+          ...(cv.deletedMessageIds || []), ...hit.map(m => m.id)])];
+        scrubConvLast(cv, tomb);
+      }
+    }
     /* Pessoais (v34): por usuario e substituindo, p/ tirar da
        lista funcionar e ninguem ver a lista do outro. close
        FriendOfIds e derivado no stateFor, nao aceito do cliente. */
@@ -1757,9 +1933,12 @@ export class ScorpState {
             .slice(0, 1000);
     }
     db.userPrefs = db.userPrefs || {}; db.userSettings = db.userSettings || {};
-    if (body.userPreferences && typeof body.userPreferences === 'object')
+    /* v41: dmBackgrounds e demais preferencias sao por usuario
+       (gaveta do dono); sem login nao grava na gaveta ''. */
+    if (myId && body.userPreferences &&
+        typeof body.userPreferences === 'object')
       db.userPrefs[myId] = { ...(db.userPrefs[myId] || {}), ...body.userPreferences };
-    if (body.settings && typeof body.settings === 'object')
+    if (myId && body.settings && typeof body.settings === 'object')
       db.userSettings[myId] = { ...(db.userSettings[myId] || {}), ...body.settings };
     if (body.liveStudio && typeof body.liveStudio === 'object')
       s.liveStudio = { ...s.liveStudio, [myId]: body.liveStudio[myId] || body.liveStudio };
@@ -1835,7 +2014,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 40, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 41, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
@@ -2039,6 +2218,47 @@ export class ScorpState {
         await this.save();
         return send(200, { ok: true, action: body.action,
           conversationId: conv.id });
+      }
+      if (path === '/api/dm/messages' && req.method === 'DELETE') {
+        /* v41: apagar mensagem de DM p/ os dois. So o remetente
+           apaga a propria (403 alheia); conversa inexistente ou
+           sem o usuario = 404 (nao vaza). Remove da conversa e
+           grava tombstone global + na conversa: stateFor nunca
+           devolve e mergeSync ignora cache velho. Idempotente:
+           repetir com id ja tombstonado = 200 alreadyDeleted;
+           id nunca visto = 404. */
+        if (!me) return send(401, { error: 'Faça login para apagar a mensagem.' });
+        const conversationId = typeof body.conversationId === 'string'
+          ? body.conversationId : '';
+        const messageId = typeof body.messageId === 'string'
+          ? body.messageId : '';
+        if (!conversationId || !messageId)
+          return send(400, { error: 'Informe conversationId e messageId.' });
+        const conv = (db.state.conversations || []).find(c =>
+          c && c.id === conversationId);
+        if (!conv || !(conv.participantIds || []).includes(me.id))
+          return send(404, { error: 'Conversa não encontrada.' });
+        const msg = (conv.messages || []).find(m =>
+          m && m.id === messageId);
+        if (!msg) {
+          if ((db.state.deletedMessageIds || []).includes(messageId) ||
+              (conv.deletedMessageIds || []).includes(messageId))
+            return send(200, { ok: true, deleted: true,
+              alreadyDeleted: true, conversationId, messageId });
+          return send(404, { error: 'Mensagem não encontrada.' });
+        }
+        if ((msg.senderId || msg.authorId) !== me.id)
+          return send(403, { error: 'Só quem enviou pode apagar a mensagem.' });
+        conv.messages = conv.messages.filter(m => m && m.id !== messageId);
+        conv.deletedMessageIds = [...new Set([
+          ...(conv.deletedMessageIds || []), messageId])];
+        db.state.deletedMessageIds = [...new Set([
+          ...(db.state.deletedMessageIds || []), messageId])];
+        scrubConvLast(conv, new Set([messageId]));
+        await this.save();
+        return send(200, { ok: true, deleted: true,
+          conversationId, messageId },
+          { 'X-State-Updated-At': db.updatedAt });
       }
       if (path === '/api/posts' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });
