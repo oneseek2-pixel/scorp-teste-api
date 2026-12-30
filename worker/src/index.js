@@ -69,6 +69,8 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v46: +5 posts de categoria (novelas IA Cabelo de Boneca,
+// Trump/Cuba/Lula), sem credito, sem crianca.
 // v45: semeadura unica dos 4 primeiros posts de categoria
 // (3 @scorpbrasil + 1 @scorpmemes, sem credito de fonte).
 // v44: post de categoria (category/categoryFeed/sourceCredit so
@@ -852,12 +854,41 @@ const CATEGORY_SEED_POSTS = [
    'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/7176d4532542db4b2039',
    '2026-12-30T05:33:00.000Z'],
 ];
+// v46 (dono 30/12): novelas de IA do Cabelo de Boneca +
+// Trump/Cuba/Lula, sem credito e sem crianca. Brasil com mais
+// peso: 3 em @scorpbrasil, 2 em @scorpnoticias.
+const CATEGORY_SEED_POSTS_2 = [
+  ['p_cat_20261230_cabelo', 'scorpbrasil',
+   'O Cabelo de Boneca chegou',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8b7757f54785777f28be',
+   '2026-12-30T05:41:00.000Z'],
+  ['p_cat_20261230_espetinho', 'scorpbrasil',
+   'Novela de IA: o espetinho do Cabelo de Boneca',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/95f8811646dadda48c79',
+   '2026-12-30T05:40:00.000Z'],
+  ['p_cat_20261230_blitz', 'scorpbrasil',
+   'Novela de IA: a blitz do Cabelo de Boneca',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4966430443ece847e0af',
+   '2026-12-30T05:39:00.000Z'],
+  ['p_cat_20261230_lula_madrugada', 'scorpnoticias',
+   'Good morning… e o Lula acordou assim',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/5614653582ceb29976f5',
+   '2026-12-30T05:38:00.000Z'],
+  ['p_cat_20261230_trump_vem', 'scorpnoticias',
+   'Lula de boa em Brasília… Trump is coming',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4db32e50217a917c283a',
+   '2026-12-30T05:37:00.000Z'],
+];
 function applyCategorySeedPosts(db) {
-  if (db.categorySeed20261230) return false;
+  let changed = false;
+  for (const [flag, list] of [
+    ['categorySeed20261230', CATEGORY_SEED_POSTS],
+    ['categorySeed20261230b', CATEGORY_SEED_POSTS_2]]) {
+  if (db[flag]) continue;
   db.state.posts = db.state.posts || [];
   const have = new Set(db.state.posts.map(x => x && x.id));
   for (const [id, handle, content, url, createdAt]
-       of CATEGORY_SEED_POSTS) {
+       of list) {
     if (have.has(id)) continue;
     const author = (db.accounts || []).find(a =>
       String(a.username || '').toLowerCase() === handle &&
@@ -872,8 +903,9 @@ function applyCategorySeedPosts(db) {
     sanitizeCategoryFields(post, author);
     db.state.posts.push(post);
   }
-  db.categorySeed20261230 = true;
-  return true;
+  db[flag] = true; changed = true;
+  }
+  return changed;
 }
 const pubUser = (a, viewerId) => ({
   id: a.id, name: a.name, username: a.username,
@@ -958,7 +990,7 @@ export class ScorpState {
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
     const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
-    const dirtyCatSeed = applyCategorySeedPosts(db); // v45
+    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46
     this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
       dirtyOfficials || dirtyInvites || dirtyCatSeed;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
@@ -2390,7 +2422,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 45, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 46, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista

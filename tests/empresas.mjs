@@ -59,7 +59,7 @@ ok('migracao gravou verifiedKind=gold na conta',
 ok('persistiu no storage (dbDirtyOnLoad)',
   store.get('db').accounts.find(a => a.username === 'empresas').verifiedKind === 'gold');
 const health = await j('GET', '/api/health');
-ok('health version=45', health.data.version === 45, JSON.stringify(health.data));
+ok('health version=46', health.data.version === 46, JSON.stringify(health.data));
 
 const byHandle = await j('GET', '/api/users/by-handle/empresas');
 ok('by-handle @empresas verified=gold (dourado vence Premium)',
