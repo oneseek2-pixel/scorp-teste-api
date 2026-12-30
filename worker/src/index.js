@@ -69,6 +69,75 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v43: GIFs (GET /api/gifs publico) via GifSnap, API publica sem
+// chave (verificado ao vivo: /api/v1/gifs/trending e
+// /api/v1/gifs/search?q= retornam data[{id,title,url,preview_url,
+// width,height}]). Servidor so repassa metadados normalizados;
+// midia so https dos hosts conhecidos (media.gifsnap.com /
+// static.klipy.com), item fora disso e descartado. Cache curto em
+// memoria do isolate + Cache-Control; falha do GifSnap = 502
+// honesto, sem inventar item.
+const GIF_MEDIA_HOSTS = ['media.gifsnap.com', 'static.klipy.com'];
+const GIF_CACHE_TTL_MS = 5 * 60 * 1000;
+const GIF_TIMEOUT_MS = 5000;
+const gifCache = new Map(); // "q|limit" -> {at, items}
+function gifMediaUrl(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 2000)
+    return null;
+  let u;
+  try { u = new URL(value.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  if (!GIF_MEDIA_HOSTS.includes(u.hostname.toLowerCase())) return null;
+  return u.toString();
+}
+const gifDim = (v) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n > 0 && n <= 10000 ? n : null;
+};
+function normalizeGifs(payload, limit) {
+  const rows = Array.isArray(payload?.data) ? payload.data : null;
+  if (!rows) return null;
+  const items = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const url = gifMediaUrl(row.url);
+    if (!url) continue;
+    items.push({
+      id: String(row.id ?? url).slice(0, 200),
+      title: String(row.title || '').slice(0, 200),
+      url,
+      preview: gifMediaUrl(row.preview_url) || url,
+      width: gifDim(row.width), height: gifDim(row.height),
+      source: 'GifSnap',
+    });
+    if (items.length >= limit) break;
+  }
+  return items;
+}
+async function fetchGifs(q, limit) {
+  const key = q.toLowerCase() + '|' + limit;
+  const hit = gifCache.get(key);
+  if (hit && Date.now() - hit.at < GIF_CACHE_TTL_MS) return hit.items;
+  const upstream = q
+    ? 'https://gifsnap.com/api/v1/gifs/search?q=' + encodeURIComponent(q)
+    : 'https://gifsnap.com/api/v1/gifs/trending';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), GIF_TIMEOUT_MS);
+  let payload;
+  try {
+    const res = await fetch(upstream, { signal: ctrl.signal,
+      headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('GifSnap HTTP ' + res.status);
+    payload = await res.json();
+  } finally { clearTimeout(timer); }
+  const items = normalizeGifs(payload, limit);
+  if (!items) throw new Error('GifSnap: resposta sem data[]');
+  if (gifCache.size >= 100)
+    for (const k of [...gifCache.keys()].slice(0, gifCache.size - 99))
+      gifCache.delete(k);
+  gifCache.set(key, { at: Date.now(), items });
+  return items;
+}
 const isPremiumActive = (a) => !!a && a.premiumTier === 'premium' &&
   !!a.premiumExpiresAt && Date.parse(a.premiumExpiresAt) > Date.now();
 // v40 (dono 29/12 20:46): Convidar = Premium gratis mutuo. Todo
@@ -90,6 +159,10 @@ const PREMIUM_BENEFITS = [
 ];
 const isInviteEligible = (a) => !!a && !a.officialScorp &&
   a.pwAlgo !== 'locked-official';
+// v43: GET /api/gifs?q=&limit= publico (GifSnap sem chave,
+// normalizado, cache curto, 502 honesto) + DM kind:'gif' com
+// imageUrl https preservado no sync (mensagem nova entra como
+// veio; conhecida so atualiza read/reaction).
 // v42: video 185s (Space anonimo/reacoes/posts compartilhados/
 // link de Space, digitando, grupo fixadas multiplas/settings/
 // adicionar membro/desaparecer, datas reais). v41: apagar DM p/ os dois (DELETE /api/dm/messages,
@@ -2105,8 +2178,29 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 42, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 43, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
+      /* GIFs v43: publico (sem login), q vazio = trending.
+         limit 1-48 (padrao 30). Falha do GifSnap nao vira lista
+         falsa: 502 com items vazio. */
+      if (path === '/api/gifs' && req.method === 'GET') {
+        if (this.rateLimited('gifs:' + clientIp(req), 120, 60 * 1000))
+          return send(429, { ok: false, items: [],
+            error: 'Muitos pedidos de GIF seguidos. Espere um pouco e tente de novo.' });
+        const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+        const rawLimit = Math.floor(Number(url.searchParams.get('limit')));
+        const limit = Number.isFinite(rawLimit) && rawLimit > 0
+          ? Math.min(48, rawLimit) : 30;
+        try {
+          const items = await fetchGifs(q, limit);
+          return send(200, { ok: true, items, source: 'GifSnap', query: q },
+            { 'Cache-Control': 'public, max-age=300, stale-while-revalidate=60' });
+        } catch (e) {
+          console.error('gifs indisponiveis:', String(e?.message || e));
+          return send(502, { ok: false, items: [],
+            error: 'GIFs indisponíveis agora. Tente de novo em instantes.' });
+        }
+      }
       if (path === '/api/auth/providers' || path === '/api/security/status')
         return send(200, { providers: [], oauthProviders: [] });
       if (path === '/api/auth/check-username') {
