@@ -69,6 +69,8 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v52: lote de 12 de politica, 10 postados (1 longo de
+// 19min49 e 1 com menor ao fundo segurados), sem credito.
 // v51: lote forro/motos/Trump-Cuba-Lula (novela Hanna segurada:
 // parece menor). Algoritmo de entrega e do cliente (site/app).
 // v50: lote de 4 memes novos (grau real, Trump/Cuba,
@@ -969,6 +971,52 @@ const CATEGORY_SEED_POSTS_6 = [
    'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8bed0040c46047d0097c',
    '2026-12-30T06:28:00.000Z'],
 ];
+// v52 (dono 30/12): lote de 12 de politica (Lula/Bolsonaro/
+// Trump/guerra/Cuba); 10 postados, sem credito, sem crianca.
+// Segurados: 1 de 19min49 (nao e curto) e 1 com menor ao
+// fundo atras do Trump. Videos comprimidos p/ 720p.
+const CATEGORY_SEED_POSTS_7 = [
+  ['p_cat_20261230_lula_barcelona_cuba', 'scorpnoticias',
+   'Lula em Barcelona pede a Trump o fim do bloqueio econômico a Cuba',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4168684eacd23ebc660f',
+   '2026-12-30T06:56:00.000Z'],
+  ['p_cat_20261230_lula_defende_cuba_direita', 'scorpbrasil',
+   'Enquanto Lula defende Cuba, a direita reage',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c8f5561d12e33f401e35',
+   '2026-12-30T06:55:00.000Z'],
+  ['p_cat_20261230_lula_trump_onu', 'scorpnoticias',
+   'O governo Lula enfrenta Trump na ONU?',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/f3c5a07e912c1bc33ce7',
+   '2026-12-30T06:54:00.000Z'],
+  ['p_cat_20261230_trump_recado_cuba', 'scorpbrasil',
+   'Trump mandou o recado sobre Cuba',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/60c907b811dd91481341',
+   '2026-12-30T06:53:00.000Z'],
+  ['p_cat_20261230_onu_emergencia_cuba', 'scorpnoticias',
+   'Reunião de emergência da ONU sobre Cuba',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/f88ac786ed74b456a17b',
+   '2026-12-30T06:52:00.000Z'],
+  ['p_cat_20261230_lula_bate_frente_trump', 'scorpnoticias',
+   'Lula bate de frente com Trump e sai em defesa de Cuba',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/d8d7cdf00ac05acc6ebd',
+   '2026-12-30T06:51:00.000Z'],
+  ['p_cat_20261230_lula_condena_ataques_cuba', 'scorpnoticias',
+   'Governo Lula condena ataques dos EUA a Cuba e cobra fim do bloqueio',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/f5bef3b559aa0dd8d366',
+   '2026-12-30T06:50:00.000Z'],
+  ['p_cat_20261230_maduro_diaz_tabuleiro', 'scorpbrasil',
+   'Maduro, Díaz e o tabuleiro da América Latina',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/62421d4b04625dbf6f4f',
+   '2026-12-30T06:49:00.000Z'],
+  ['p_cat_20261230_trump_escudo_americas', 'scorpnoticias',
+   'Trump com líderes do Escudo das Américas após a ofensiva em Cuba',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/dce9e0d6e8a5b76d4e7e',
+   '2026-12-30T06:48:00.000Z'],
+  ['p_cat_20261230_lula_corre_onu', 'scorpbrasil',
+   'Pra defender Cuba, Lula corre pra ONU. E o brasileiro?',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/9c715f7fc60366df5461',
+   '2026-12-30T06:47:00.000Z'],
+];
 function applyCategorySeedPosts(db) {
   let changed = false;
   for (const [flag, list] of [
@@ -977,7 +1025,8 @@ function applyCategorySeedPosts(db) {
     ['categorySeed20261230c', CATEGORY_SEED_POSTS_3],
     ['categorySeed20261230d', CATEGORY_SEED_POSTS_4],
     ['categorySeed20261230e', CATEGORY_SEED_POSTS_5],
-    ['categorySeed20261230f', CATEGORY_SEED_POSTS_6]]) {
+    ['categorySeed20261230f', CATEGORY_SEED_POSTS_6],
+    ['categorySeed20261230g', CATEGORY_SEED_POSTS_7]]) {
   if (db[flag]) continue;
   db.state.posts = db.state.posts || [];
   const have = new Set(db.state.posts.map(x => x && x.id));
@@ -1084,7 +1133,7 @@ export class ScorpState {
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
     const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
-    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46+v48+v49+v50+v51
+    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46+v48+v49+v50+v51+v52
     this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
       dirtyOfficials || dirtyInvites || dirtyCatSeed;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
@@ -2555,7 +2604,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 51, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 52, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista
