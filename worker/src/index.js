@@ -205,10 +205,12 @@ const isInviteEligible = (a) => !!a && !a.officialScorp &&
 // Ids de post citados por link da Scorp no texto, em ordem.
 function scorpLinkPostIds(text) {
   const ids = [], seen = new Set();
-  const re = /(?<![A-Za-z0-9.-])(?:https?:\/\/)?(?:scorpx\.pages\.dev|scorp-teste\.pages\.dev)(?:\/[^\s#]*)?#?\/(?:curtos|post)\/([A-Za-z0-9_-]+)|(?<![\w.\-/])#\/(?:curtos|post)\/([A-Za-z0-9_-]+)/gi;
+  // v57: link limpo de compartilhar /p/<id> (sem #, p/ preview
+  // de video no Telegram/WhatsApp) tambem resolve p/ o post.
+  const re = /(?<![A-Za-z0-9.-])(?:https?:\/\/)?(?:scorpx\.pages\.dev|scorp-teste\.pages\.dev)(?:\/p\/([A-Za-z0-9_-]+)|(?:\/[^\s#]*)?#?\/(?:curtos|post)\/([A-Za-z0-9_-]+))|(?<![\w.\-/])#\/(?:curtos|post)\/([A-Za-z0-9_-]+)/gi;
   let m;
   while ((m = re.exec(String(text || '')))) {
-    const id = m[1] || m[2];
+    const id = m[1] || m[2] || m[3];
     if (id && !seen.has(id)) { seen.add(id); ids.push(id); }
   }
   return ids;
@@ -3179,8 +3181,77 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 56, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 57, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
+      /* v57 (dono 30/12): link limpo scorpx.pages.dev/p/<id>
+         colado em qualquer lugar (Telegram/WhatsApp/...) vira
+         preview de video com icone da Scorp, igual link de
+         Instagram no Telegram. A pagina /p/<id> (Pages
+         Function no site) busca SO este post aqui e monta
+         og:video/og:image; clicar no icone volta p/ a Scorp.
+         Publico deslogado, mas so post que anonimo ja pode
+         ver no state (canSeePost sem login): close friends,
+         comunidade privada, so-assinantes, apagado e post de
+         conta de prova nao vazam. Categoria oficial sai sem
+         nome/@/foto, como no feed. */
+      const sharePost = /^\/api\/share\/post\/([A-Za-z0-9_-]+)$/.exec(path);
+      if (sharePost && req.method === 'GET') {
+        if (this.rateLimited('share:' + clientIp(req), 240, 60 * 1000))
+          return send(429, { ok: false, error: 'Muitos pedidos seguidos.' });
+        const post = (db.state.posts || []).find(x =>
+          x && x.id === sharePost[1]);
+        const author = post && (db.accounts || []).find(a =>
+          a.id === post.authorId);
+        if (!post || post.deleted ||
+            (db.state.deletedPostIds || []).includes(post.id) ||
+            !this.canSeePost(post, '') ||
+            isDisposableHandle(author?.username))
+          return send(404, { ok: false, error: 'Post não encontrado.' });
+        const view = this.postForViewer(post, '');
+        const abs = (u) => typeof u === 'string' && u
+          ? (u.startsWith('/api/') ? url.origin + u
+            : /^https:\/\//i.test(u) ? u : '') : '';
+        const media = (Array.isArray(view.media) ? view.media : [])
+          .map(item => {
+            if (!item || typeof item !== 'object') return null;
+            const itemUrl = abs(typeof item.url === 'string'
+              ? item.url : item.src);
+            if (!itemUrl) return null;
+            const kind = String(item.type || item.kind ||
+              item.mimeType || item.mime || '').toLowerCase();
+            const isVideo = kind === 'video' ||
+              kind.startsWith('video/') ||
+              /\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(itemUrl);
+            const dim = (v) => {
+              const n = Math.floor(Number(v));
+              return Number.isFinite(n) && n > 0 && n <= 10000
+                ? n : null; };
+            return { type: isVideo ? 'video' : 'image',
+              url: itemUrl,
+              poster: abs(item.poster || item.thumbnail ||
+                item.thumb || '') || null,
+              width: dim(item.width), height: dim(item.height) };
+          }).filter(Boolean);
+        if (!media.length && typeof view.videoUrl === 'string' &&
+            abs(view.videoUrl))
+          media.push({ type: 'video', url: abs(view.videoUrl),
+            poster: null, width: null, height: null });
+        const category = view.categoryFeed === true;
+        return send(200, { ok: true, post: {
+          id: post.id,
+          content: String(view.content || view.text || '')
+            .slice(0, 1000),
+          createdAt: post.createdAt || null,
+          categoryFeed: category,
+          author: category || !author ? null : {
+            name: String(author.name || author.username || '')
+              .slice(0, 80),
+            username: String(author.username || '').slice(0, 40),
+          },
+          media,
+        } }, { 'Cache-Control':
+          'public, max-age=60, stale-while-revalidate=300' });
+      }
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista
          falsa: 502 com items vazio. */
