@@ -18,7 +18,7 @@ const j=async(m,p,body,token)=>{const r=await api.fetch(new Request('http://loca
 const reg=(u)=>j('POST','/api/auth/register',{name:u,username:u,email:u+'@exemplo.com',birthDate:'1990-01-01',password:'segredo1'});
 const stateOf=async(t)=>(await j('GET','/api/state',undefined,t)).data;
 const postIn=(st,id)=>(st.posts||[]).find(p=>p.id===id);
-ok('health version=52',(await j('GET','/api/health')).data.version===52);
+ok('health version=53',(await j('GET','/api/health')).data.version===53);
 const A=await reg('quote_a'),B=await reg('quote_b');
 const [tA,tB]=[A.data.token,B.data.token];
 const [idA,idB]=[A.data.user.id,B.data.user.id];

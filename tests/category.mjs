@@ -67,7 +67,7 @@ const injectSession = async (userId, token) => {
 const postIn = (state, id) =>
   (state.posts || []).find(p => p.id === id);
 
-ok('health version=52', (await j('GET', '/api/health')).data.version === 52);
+ok('health version=53', (await j('GET', '/api/health')).data.version === 53);
 const anon0 = (await j('GET', '/api/state')).data;
 ok('state deslogado: currentUser null, categoryInterests []',
   anon0.currentUser === null &&

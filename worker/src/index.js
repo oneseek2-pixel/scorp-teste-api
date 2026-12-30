@@ -1017,6 +1017,39 @@ const CATEGORY_SEED_POSTS_7 = [
    'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/9c715f7fc60366df5461',
    '2026-12-30T06:47:00.000Z'],
 ];
+// v53 (dono 30/12): lote variado de todo tipo; 7 de 8
+// postados, sem credito. Segurado: 1 com bebes/criancas.
+// Brasil com mais peso: 4 em @scorpbrasil.
+const CATEGORY_SEED_POSTS_8 = [
+  ['p_cat_20261230_tecnicos_campo', 'scorpbrasil',
+   'Os técnicos também jogam: cada lance na beira do campo',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/93b31875f3e7c7f113f1',
+   '2026-12-30T07:20:00.000Z'],
+  ['p_cat_20261230_desenho_confuso', 'scorpmusica',
+   'Hoje estou confuso: o desenho que chora com a música',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/200c77f64617bce83302',
+   '2026-12-30T07:19:00.000Z'],
+  ['p_cat_20261230_caminhoes_estrada', 'scorpbrasil',
+   'Comboio de caminhões na estrada molhada',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/87091047963214333711',
+   '2026-12-30T07:18:00.000Z'],
+  ['p_cat_20261230_novela_boxe_ia', 'scorpbrasil',
+   'Novela de IA: a luta de boxe mais improvável',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c729f26aa36cf148611a',
+   '2026-12-30T07:17:00.000Z'],
+  ['p_cat_20261230_cantando_galera', 'scorpmusica',
+   'Ela cantando ao vivo no meio da galera',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/f44f41afb8da072effc6',
+   '2026-12-30T07:16:00.000Z'],
+  ['p_cat_20261230_novela_ia_episodio', 'scorpbrasil',
+   'Novela de IA: no episódio anterior…',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8e1e6d2c525af88466c3',
+   '2026-12-30T07:15:00.000Z'],
+  ['p_cat_20261230_gaiola_ibama', 'scorpmemes',
+   'Ele ia tranquilo com a gaiola… até o IBAMA aparecer',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/a9c7a457b0267f3a130a',
+   '2026-12-30T07:14:00.000Z'],
+];
 function applyCategorySeedPosts(db) {
   let changed = false;
   for (const [flag, list] of [
@@ -1026,7 +1059,8 @@ function applyCategorySeedPosts(db) {
     ['categorySeed20261230d', CATEGORY_SEED_POSTS_4],
     ['categorySeed20261230e', CATEGORY_SEED_POSTS_5],
     ['categorySeed20261230f', CATEGORY_SEED_POSTS_6],
-    ['categorySeed20261230g', CATEGORY_SEED_POSTS_7]]) {
+    ['categorySeed20261230g', CATEGORY_SEED_POSTS_7],
+    ['categorySeed20261230h', CATEGORY_SEED_POSTS_8]]) {
   if (db[flag]) continue;
   db.state.posts = db.state.posts || [];
   const have = new Set(db.state.posts.map(x => x && x.id));
@@ -2604,7 +2638,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 52, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 53, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista
