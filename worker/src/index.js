@@ -69,6 +69,9 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v47: citar post com video: quotedPostId/quotePostId unificados
+// e validados no servidor (existe, visivel, nao e o proprio);
+// cliente mostra o video citado reproduzindo na publicacao.
 // v46: +5 posts de categoria (novelas IA Cabelo de Boneca,
 // Trump/Cuba/Lula), sem credito, sem crianca.
 // v45: semeadura unica dos 4 primeiros posts de categoria
@@ -1536,6 +1539,13 @@ export class ScorpState {
         delete c.category; delete c.categoryFeed; delete c.sourceCredit;
         return c;
       });
+    // v47: um nome so p/ citacao nos dois clientes (site usa
+    // quotedPostId, app quotePostId): os dois saem iguais.
+    const qid = typeof post.quotedPostId === 'string' && post.quotedPostId
+      ? post.quotedPostId
+      : typeof post.quotePostId === 'string' && post.quotePostId
+        ? post.quotePostId : null;
+    out.quotedPostId = qid; out.quotePostId = qid;
     const pairs = [['likedByUserIds','likesCount','likedByMe'],
       ['dislikedByUserIds','dislikesCount','dislikedByMe'],
       ['repostedByUserIds','repostsCount','repostedByMe'],
@@ -1559,6 +1569,23 @@ export class ScorpState {
      com video; nunca o proprio post. Ja tendo originalPostId
      (igual ou nao) nao duplica nem sobrescreve. Media propria
      existente fica; a referencia entra mesmo assim. */
+  /* v47: citacao valida so p/ post existente e visivel p/ o
+     autor, nunca o proprio. Nome unificado quotedPostId +
+     quotePostId (site/app); invalida sai sem derrubar o post. */
+  normalizeQuote(post, authorId, lookup) {
+    if (!post) return post;
+    const raw = typeof post.quotedPostId === 'string' && post.quotedPostId
+      ? post.quotedPostId
+      : typeof post.quotePostId === 'string' ? post.quotePostId : '';
+    delete post.quotedPostId; delete post.quotePostId;
+    if (!raw || raw === post.id) return post;
+    const orig = lookup(raw);
+    if (!orig || orig.deleted ||
+        (this.db.state.deletedPostIds || []).includes(raw)) return post;
+    if (!this.canSeePost(orig, authorId)) return post;
+    post.quotedPostId = raw; post.quotePostId = raw;
+    return post;
+  }
   attachScorpVideoLink(post, authorId, lookup) {
     if (!post || !authorId) return post;
     // v42: link de Space vira card (spaceId) se o Space existe e o
@@ -1915,6 +1942,9 @@ export class ScorpState {
             this.attachScorpVideoLink(clean, clean.authorId,
               id => map.get(id) ||
                 (s.posts || []).find(x => x && x.id === id));
+            this.normalizeQuote(clean, clean.authorId,
+              id => map.get(id) ||
+                (s.posts || []).find(x => x && x.id === id));
             map.set(item.id, clean);
           } else {
             /* v35: autor tambem nao sobrescreve interacao com
@@ -1932,6 +1962,12 @@ export class ScorpState {
             // nao-autor nunca mexe (next parte do prev). Sync
             // antigo sem os campos preserva os do prev.
             if (isAuthor) sanitizeCategoryFields(next, me);
+            // v47: citacao nao muda depois de publicar.
+            delete next.quotedPostId; delete next.quotePostId;
+            if (prev.quotedPostId || prev.quotePostId) {
+              next.quotedPostId = prev.quotedPostId || prev.quotePostId;
+              next.quotePostId = next.quotedPostId;
+            }
             if (!isAuthor)
               for (const f of INTERACT) if (f in clean) next[f] = clean[f];
             const ARR = [['likedByUserIds','likesCount','like'],
@@ -1977,6 +2013,9 @@ export class ScorpState {
                     delete cm.category; delete cm.categoryFeed;
                     delete cm.sourceCredit;
                     this.attachScorpVideoLink(cm, myId,
+                      id => map.get(id) ||
+                        (s.posts || []).find(x => x && x.id === id));
+                    this.normalizeQuote(cm, myId,
                       id => map.get(id) ||
                         (s.posts || []).find(x => x && x.id === id));
                   }
@@ -2236,9 +2275,12 @@ export class ScorpState {
             sanitizeCategoryFields(merged, me);
           // v41: agendado novo com link de video ja nasce com a
           // referencia (publicar depois nao reprocessa).
-          if (c === 'scheduledPosts' && !prev)
+          if (c === 'scheduledPosts' && !prev) {
             this.attachScorpVideoLink(merged, myId,
               id => (s.posts || []).find(x => x && x.id === id));
+            this.normalizeQuote(merged, myId,
+              id => (s.posts || []).find(x => x && x.id === id));
+          }
           map.set(item.id, merged);
           continue;
         }
@@ -2422,7 +2464,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 46, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 47, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista
