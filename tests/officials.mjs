@@ -148,7 +148,7 @@ ok('seguidor do @scorp migrou p/ @s',
   (fe.u_comum || []).includes(idOf('s')) &&
   !(fe.u_comum || []).includes('u_scorp_old'));
 ok('post do @scorp migrou p/ @s + 172 seeds de categoria v45-v56',
-  state.data.posts.length === 103 &&
+  state.data.posts.length === 173 &&
   state.data.posts.some(p => p.id === 'p_scorp' &&
     p.authorId === idOf('s')) &&
   state.data.posts.filter(p =>
@@ -220,7 +220,7 @@ ok('segunda subida: 41 oficiais, sem @scorp, canal do @s',
   !api2.db.accounts.some(a => a.username === 'scorp') &&
   store.get('rooms').rooms[0].ownerId === idOf('s') &&
   (api2.db.state.followEdges[idOf('scorpbrasil')] || []).length === 3 &&
-  api2.db.state.posts.length === 103);
+  api2.db.state.posts.length === 173);
 
 console.log(`\n${pass}/${pass + fail} checks`);
 process.exit(fail ? 1 : 0);
