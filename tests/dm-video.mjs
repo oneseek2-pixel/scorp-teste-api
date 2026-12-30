@@ -51,7 +51,7 @@ const convOf = (st, id) => (st.conversations || []).find(c => c.id === id);
 const postOf = (st, id) => (st.posts || []).find(p => p.id === id);
 
 const health = await j('GET', '/api/health');
-ok('health version=43', health.data.version === 43, JSON.stringify(health.data));
+ok('health version=44', health.data.version === 44, JSON.stringify(health.data));
 const a = await reg('ana_dm'), b = await reg('bia_dm'), c = await reg('cida_dm');
 ok('cadastros ok', [a, b, c].every(x => x.status === 200));
 const tokA = a.data.token, tokB = b.data.token, tokC = c.data.token;

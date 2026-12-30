@@ -69,6 +69,13 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v44: post de categoria (category/categoryFeed/sourceCredit so
+// de conta oficial ou @italo; comum nao forja, campos removidos),
+// preferencia receiveCategoryContent (padrao true; cadastro,
+// POST/PATCH /api/me/preferences, pubUser/state.currentUser;
+// opt-out nao recebe categoryFeed alheio no state), bannerDisabled
+// no perfil (PATCH /api/auth/profile + sync, pubUser) e
+// state.categoryInterests derivado de like/comentario.
 // v43: GIFs (GET /api/gifs publico) via GifSnap, API publica sem
 // chave (verificado ao vivo: /api/v1/gifs/trending e
 // /api/v1/gifs/search?q= retornam data[{id,title,url,preview_url,
@@ -768,11 +775,48 @@ const monthYearPt = (iso) => {
   return new Date(t).toLocaleDateString('pt-BR',
     { month: 'long', year: 'numeric', timeZone: 'America/Fortaleza' });
 };
+// v44 categoria: so conta oficial (officialScorp) ou o admin
+// @italo publica category/categoryFeed/sourceCredit. Usuario
+// comum nao forja: os tres campos sao removidos na escrita
+// (mergeSync) e suprimidos na leitura (postForViewer) mesmo se
+// um banco antigo ja tiver o campo gravado por comum.
+const isCategoryAuthor = (a) => !!a &&
+  (a.officialScorp === true ||
+   String(a.username || '').toLowerCase() === 'italo');
+const cleanCategory = (v) => {
+  if (typeof v !== 'string') return null;
+  const c = v.trim().replace(/\s+/g, ' ');
+  return c && c.length <= 60 && !/[<>\u0000-\u001f]/.test(c) ? c : null;
+};
+const cleanSourceCredit = (v) => {
+  if (typeof v !== 'string') return null;
+  const c = v.trim().replace(/\s+/g, ' ');
+  return c && c.length <= 200 && !/[<>\u0000-\u001f]/.test(c) ? c : null;
+};
+// Normaliza os campos de categoria de um post/agendado conforme
+// o autor: autorizado mantem (categoryFeed so com category);
+// nao autorizado perde os tres. Muta e devolve o objeto.
+function sanitizeCategoryFields(post, author) {
+  if (!post || typeof post !== 'object') return post;
+  if (!isCategoryAuthor(author)) {
+    delete post.category; delete post.categoryFeed;
+    delete post.sourceCredit;
+    return post;
+  }
+  const category = cleanCategory(post.category);
+  if (category) post.category = category; else delete post.category;
+  post.categoryFeed = !!category && post.categoryFeed === true;
+  const credit = cleanSourceCredit(post.sourceCredit);
+  if (credit) post.sourceCredit = credit; else delete post.sourceCredit;
+  return post;
+}
 const pubUser = (a, viewerId) => ({
   id: a.id, name: a.name, username: a.username,
   email: viewerId === a.id ? a.email : '', phone: '',
   bio: a.bio || '', avatar: a.avatar || './assets/default_avatar.svg', banner: a.banner || '',
-  bannerColor: a.bannerColor || null, official: a.officialScorp === true,
+  bannerColor: a.bannerColor || null, bannerDisabled: a.bannerDisabled === true,
+  receiveCategoryContent: a.receiveCategoryContent !== false,
+  official: a.officialScorp === true,
   affiliatedTo: a.affiliatedTo || null,
   location: a.location || '', website: a.website || '',
   birthDate: viewerId === a.id ? (a.birthDate || '') : '',
@@ -1369,6 +1413,29 @@ export class ScorpState {
     if (!post) return post;
     const arr = f => Array.isArray(post[f]) ? post[f] : null;
     const out = { ...post };
+    // v44: categoria so sai se o autor e oficial/@italo (banco
+    // antigo com campo forjado por comum nao vaza). Sempre os
+    // tres campos: category/sourceCredit string ou null,
+    // categoryFeed boolean (true so com category).
+    const author = (this.db.accounts || []).find(a =>
+      a.id === post.authorId);
+    if (isCategoryAuthor(author)) {
+      out.category = cleanCategory(post.category);
+      out.categoryFeed = !!out.category && post.categoryFeed === true;
+      out.sourceCredit = cleanSourceCredit(post.sourceCredit);
+    } else {
+      out.category = null; out.categoryFeed = false;
+      out.sourceCredit = null;
+    }
+    if (Array.isArray(post.comments))
+      out.comments = post.comments.map(cm => {
+        if (!cm || typeof cm !== 'object' ||
+            !('category' in cm || 'categoryFeed' in cm ||
+              'sourceCredit' in cm)) return cm;
+        const c = { ...cm };
+        delete c.category; delete c.categoryFeed; delete c.sourceCredit;
+        return c;
+      });
     const pairs = [['likedByUserIds','likesCount','likedByMe'],
       ['dislikedByUserIds','dislikesCount','dislikedByMe'],
       ['repostedByUserIds','repostsCount','repostedByMe'],
@@ -1437,6 +1504,52 @@ export class ScorpState {
     return post;
   }
 
+  // v44: opt-out (receiveCategoryContent=false) nao recebe post
+  // categoryFeed de outra pessoa no state/feed. Deslogado e
+  // padrao true recebem; o autor sempre ve o proprio; post so
+  // categorizado (categoryFeed=false) nao e afetado. Link direto
+  // GET /api/posts/:id continua entregando (nao usa este filtro).
+  categoryFeedVisibleTo(post, me) {
+    if (!me || me.receiveCategoryContent !== false) return true;
+    if (!post || post.authorId === me.id) return true;
+    if (!(post.categoryFeed === true && cleanCategory(post.category)))
+      return true;
+    // Campo forjado legado de comum nao e categoryFeed de verdade.
+    const author = (this.db.accounts || []).find(a =>
+      a.id === post.authorId);
+    return !isCategoryAuthor(author);
+  }
+  // v44 interesses derivados (sem tabela nova): categorias dos
+  // posts que o usuario curtiu/comentou, so de autor oficial/
+  // @italo. score = likes + 2*comentarios, maior primeiro.
+  categoryInterestsFor(myId) {
+    if (!myId) return [];
+    const byCat = new Map();
+    for (const post of this.db.state.posts || []) {
+      if (!post) continue;
+      const category = cleanCategory(post.category);
+      if (!category) continue;
+      const author = (this.db.accounts || []).find(a =>
+        a.id === post.authorId);
+      if (!isCategoryAuthor(author)) continue;
+      const liked = Array.isArray(post.likedByUserIds) &&
+        post.likedByUserIds.includes(myId);
+      const comments = (Array.isArray(post.comments)
+        ? post.comments : []).filter(cm => cm &&
+          cm.authorId === myId).length;
+      if (!liked && !comments) continue;
+      const cur = byCat.get(category) ||
+        { category, likes: 0, comments: 0, score: 0 };
+      if (liked) cur.likes++;
+      cur.comments += comments;
+      cur.score = cur.likes + 2 * cur.comments;
+      byCat.set(category, cur);
+    }
+    return [...byCat.values()]
+      .sort((a, b) => b.score - a.score ||
+        a.category.localeCompare(b.category));
+  }
+
   stateFor(me) {
     const st = this.db.state;
     const myId = me ? me.id : '';
@@ -1484,6 +1597,7 @@ export class ScorpState {
     return { ...st,
       followEdges: followEdgesOut,
       posts: (st.posts || []).filter(x => this.canSeePost(x, myId) &&
+          this.categoryFeedVisibleTo(x, me) &&
           (viewerDisposable || x.authorId === myId ||
            !isDisposableHandle(handleById.get(x.authorId))))
         .map(x => this.postForViewer(x, myId)),
@@ -1583,6 +1697,10 @@ export class ScorpState {
         this.db.userPrefs[myId]) || {},
       settings: (myId && this.db.userSettings &&
         this.db.userSettings[myId]) || {},
+      // v44: usuario atual completo (incl. receiveCategoryContent
+      // e bannerDisabled) + interesses por categoria derivados.
+      currentUser: me ? pubUser(me, me.id) : null,
+      categoryInterests: this.categoryInterestsFor(myId),
       currentUserId: myId };
   }
 
@@ -1666,6 +1784,14 @@ export class ScorpState {
           delete safe.bannerColor;
           delete safe.profileSticker; delete safe.fanTeam;
           delete safe.birthDate; // data completa nunca fica guardada
+          // v44: perfil/preferencia tambem pelo sync (cliente que
+          // nao usa PATCH /api/auth/profile): boolean vai p/ a
+          // conta e o syncUserIntoState do fim devolve via pubUser.
+          const acct = db.accounts.find(a => a.id === item.id);
+          if (acct && typeof safe.bannerDisabled === 'boolean')
+            acct.bannerDisabled = safe.bannerDisabled;
+          if (acct && typeof safe.receiveCategoryContent === 'boolean')
+            acct.receiveCategoryContent = safe.receiveCategoryContent;
           const mergedUser = { ...prev, ...safe };
           delete mergedUser.birthDate;
           map.set(item.id, mergedUser);
@@ -1677,6 +1803,11 @@ export class ScorpState {
               (clean.oscixReplyTo || clean.agentReplyTo) &&
               (s.posts || []).some(x => x.id === (clean.oscixReplyTo || clean.agentReplyTo));
             if (clean.authorId !== myId && !isOscixReply) continue;
+            // v44: categoria so de oficial/@italo; comum perde
+            // category/categoryFeed/sourceCredit (sem rejeitar o
+            // post inteiro).
+            sanitizeCategoryFields(clean,
+              db.accounts.find(a => a.id === clean.authorId));
             // v41: link de video da Scorp no post novo (incl.
             // comentario com replyToId) anexa o video original.
             this.attachScorpVideoLink(clean, clean.authorId,
@@ -1695,6 +1826,10 @@ export class ScorpState {
             const next = isAuthor
               ? { ...prev, ...clean, authorId: prev.authorId }
               : { ...prev };
+            // v44: edicao do autor nao forja categoria (comum) e
+            // nao-autor nunca mexe (next parte do prev). Sync
+            // antigo sem os campos preserva os do prev.
+            if (isAuthor) sanitizeCategoryFields(next, me);
             if (!isAuthor)
               for (const f of INTERACT) if (f in clean) next[f] = clean[f];
             const ARR = [['likedByUserIds','likesCount','like'],
@@ -1735,10 +1870,14 @@ export class ScorpState {
               const known = new Map((prev.comments || []).map(x => [x.id, x]));
               for (const cm of clean.comments)
                 if (cm && cm.id && (known.has(cm.id) || cm.authorId === myId)) {
-                  if (!known.has(cm.id))
+                  if (!known.has(cm.id)) {
+                    // v44: comentario nao carrega categoria.
+                    delete cm.category; delete cm.categoryFeed;
+                    delete cm.sourceCredit;
                     this.attachScorpVideoLink(cm, myId,
                       id => map.get(id) ||
                         (s.posts || []).find(x => x && x.id === id));
+                  }
                   known.set(cm.id, known.get(cm.id) || cm);
                 }
               next.comments = [...known.values()];
@@ -1990,6 +2129,9 @@ export class ScorpState {
           const merged = { ...prev, ...clean };
           if (!ownerOf(merged))
             merged[c === 'reports' ? 'reporterId' : 'userId'] = myId;
+          // v44: agendado segue a mesma regra de categoria do post.
+          if (c === 'scheduledPosts')
+            sanitizeCategoryFields(merged, me);
           // v41: agendado novo com link de video ja nasce com a
           // referencia (publicar depois nao reprocessa).
           if (c === 'scheduledPosts' && !prev)
@@ -2178,7 +2320,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 43, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 44, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista
@@ -2247,6 +2389,12 @@ export class ScorpState {
           bio: String(body.bio || '').slice(0, 500),
           avatar: typeof body.avatar === 'string' && body.avatar.length <= 3_000_000 ? body.avatar : './assets/default_avatar.svg',
           birthYear, ageVerified: birthYear !== null,
+          // v44: preferencia de categoria no cadastro (padrao
+          // true; so boolean e honrado) + bannerDisabled.
+          receiveCategoryContent:
+            typeof body.receiveCategoryContent === 'boolean'
+              ? body.receiveCategoryContent : true,
+          bannerDisabled: body.bannerDisabled === true,
           createdAt: new Date().toISOString(),
           publicKeyJwk: body.publicKeyJwk || null, ...(await hashPw(String(body.password))) };
         a.inviteCode = newInviteCode(db); // v40: codigo de convite
@@ -2310,6 +2458,12 @@ export class ScorpState {
         }
         const CAPS = { name: 80, bio: 500, avatar: 3_000_000, banner: 3_000_000, location: 120, website: 300 };
         for (const k of Object.keys(CAPS)) if (typeof body[k] === 'string' && body[k].length <= CAPS[k]) me[k] = body[k];
+        // v44: banner desligado no perfil + preferencia de
+        // categoria tambem por aqui (boolean; resto ignorado).
+        if (typeof body.bannerDisabled === 'boolean')
+          me.bannerDisabled = body.bannerDisabled;
+        if (typeof body.receiveCategoryContent === 'boolean')
+          me.receiveCategoryContent = body.receiveCategoryContent;
         if (nextUsername) me.username = nextUsername;
         if (nextBirthYear !== null) {
           me.birthYear = nextBirthYear; me.ageVerified = true;
@@ -2332,6 +2486,23 @@ export class ScorpState {
         if (String(body.newPassword || '').length < 6 || String(body.newPassword).length > 200)
           return send(400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
         Object.assign(me, await hashPw(String(body.newPassword))); await this.save({ bump: false }); return send(200, { ok: true });
+      }
+      if (path === '/api/me/preferences' &&
+          (req.method === 'POST' || req.method === 'PATCH')) {
+        // v44: preferencia de receber conteudo de categoria.
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (typeof body.receiveCategoryContent !== 'boolean' &&
+            typeof body.bannerDisabled !== 'boolean')
+          return send(400, { error: 'Informe receiveCategoryContent (true/false).' });
+        if (typeof body.receiveCategoryContent === 'boolean')
+          me.receiveCategoryContent = body.receiveCategoryContent;
+        if (typeof body.bannerDisabled === 'boolean')
+          me.bannerDisabled = body.bannerDisabled;
+        this.syncUserIntoState(me); await this.save();
+        return send(200, { ok: true,
+          receiveCategoryContent: me.receiveCategoryContent !== false,
+          bannerDisabled: me.bannerDisabled === true,
+          user: pubUser(me, me.id) });
       }
       if (path === '/api/users/directory') {
         /* v35: sugestoes sem conta de prova p/ usuario real. */
@@ -2450,7 +2621,8 @@ export class ScorpState {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });
         this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }, me); await this.extractDataMedia(); await this.save();
         return send(200, { ok: true, posts: (db.state.posts || [])
-          .filter(x => this.canSeePost(x, me.id))
+          .filter(x => this.canSeePost(x, me.id) &&
+            this.categoryFeedVisibleTo(x, me))
           .map(x => this.postForViewer(x, me.id)) },
           { 'X-State-Updated-At': db.updatedAt });
       }
@@ -3234,7 +3406,9 @@ export class ScorpState {
         if (!me && !keyOk) return send(401, { error: 'Chave de API inválida ou ausente.' });
         const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') || 5)));
         return send(200, { ok: true, mode: url.searchParams.get('mode') || 'chronological',
-          posts: db.state.posts.slice(0, limit) });
+          // v44: sai pelo postForViewer (categoria normalizada).
+          posts: db.state.posts.slice(0, limit)
+            .map(x => this.postForViewer(x, me ? me.id : '')) });
       }
       if (path === '/api/call/signal') {
         // Reuniao = videochamada dentro da conversa (WebRTC).
