@@ -90,7 +90,7 @@ const j = async (method, p, body, token) => {
 };
 
 const health = await j('GET', '/api/health');
-ok('health version=48', health.data.version === 48,
+ok('health version=49', health.data.version === 49,
   JSON.stringify(health.data));
 ok('41 contas oficiais criadas, @scorp apagada',
   EXPECTED.every(h => api.db.accounts.some(a => a.username === h)) &&
@@ -147,13 +147,13 @@ ok('followEdges: oficiais -> s/italo/empresas',
 ok('seguidor do @scorp migrou p/ @s',
   (fe.u_comum || []).includes(idOf('s')) &&
   !(fe.u_comum || []).includes('u_scorp_old'));
-ok('post do @scorp migrou p/ @s + 14 seeds de categoria v45/v46/v48',
-  state.data.posts.length === 15 &&
+ok('post do @scorp migrou p/ @s + 18 seeds de categoria v45/v46/v48/v49',
+  state.data.posts.length === 19 &&
   state.data.posts.some(p => p.id === 'p_scorp' &&
     p.authorId === idOf('s')) &&
   state.data.posts.filter(p =>
     p.id.startsWith('p_cat_20261230_') && p.categoryFeed &&
-    !p.sourceCredit).length === 14,
+    !p.sourceCredit).length === 18,
   JSON.stringify(state.data.posts));
 ok('state sem segredo (hash/salt/pwAlgo) e sem @scorp',
   !/hash|salt|pwAlgo|locked-official/.test(JSON.stringify(state.data)) &&
@@ -220,7 +220,7 @@ ok('segunda subida: 41 oficiais, sem @scorp, canal do @s',
   !api2.db.accounts.some(a => a.username === 'scorp') &&
   store.get('rooms').rooms[0].ownerId === idOf('s') &&
   (api2.db.state.followEdges[idOf('scorpbrasil')] || []).length === 3 &&
-  api2.db.state.posts.length === 15);
+  api2.db.state.posts.length === 19);
 
 console.log(`\n${pass}/${pass + fail} checks`);
 process.exit(fail ? 1 : 0);

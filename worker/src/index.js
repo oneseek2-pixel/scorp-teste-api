@@ -69,6 +69,8 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v49: lote de 4 (politica Cuba/EUA, policia, grau, musica),
+// sem credito/sem crianca.
 // v48: lote de 5 (casal, novela IA Cabelo de Boneca, mulher
 // no onibus, fofoca de subcelebridades x2), sem credito/sem
 // crianca. Brasil 3, Noticias 2.
@@ -910,12 +912,32 @@ const CATEGORY_SEED_POSTS_3 = [
    'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/30b00a8c228752699791',
    '2026-12-30T05:52:00.000Z'],
 ];
+// v49 (dono 30/12): lote politica/policia/grau/musica.
+const CATEGORY_SEED_POSTS_4 = [
+  ['p_cat_20261230_eua_cuba', 'scorpnoticias',
+   'Estados Unidos lançam ataques com mísseis contra Cuba',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/aecf24948165e7c33fae',
+   '2026-12-30T06:05:00.000Z'],
+  ['p_cat_20261230_policia_baep', 'scorpbrasil',
+   'Abordagem da polícia: “tá fazendo o que aqui?”',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/2d4add6402fc9d4340c1',
+   '2026-12-30T06:04:00.000Z'],
+  ['p_cat_20261230_grau_moto', 'scorpgames',
+   'Grau de moto no jogo',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/b1b0a207d2b0a6144617',
+   '2026-12-30T06:03:00.000Z'],
+  ['p_cat_20261230_show_matue', 'scorpmusica',
+   'O dia em que o Matuê estava no show do Travis Scott',
+   'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0c3b5a92ba03678769c4',
+   '2026-12-30T06:02:00.000Z'],
+];
 function applyCategorySeedPosts(db) {
   let changed = false;
   for (const [flag, list] of [
     ['categorySeed20261230', CATEGORY_SEED_POSTS],
     ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
-    ['categorySeed20261230c', CATEGORY_SEED_POSTS_3]]) {
+    ['categorySeed20261230c', CATEGORY_SEED_POSTS_3],
+    ['categorySeed20261230d', CATEGORY_SEED_POSTS_4]]) {
   if (db[flag]) continue;
   db.state.posts = db.state.posts || [];
   const have = new Set(db.state.posts.map(x => x && x.id));
@@ -1022,7 +1044,7 @@ export class ScorpState {
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
     const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
-    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46+v48
+    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46+v48+v49
     this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
       dirtyOfficials || dirtyInvites || dirtyCatSeed;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
@@ -2493,7 +2515,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 48, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 49, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* GIFs v43: publico (sem login), q vazio = trending.
          limit 1-48 (padrao 30). Falha do GifSnap nao vira lista
