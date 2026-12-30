@@ -783,6 +783,21 @@ const monthYearPt = (iso) => {
 const isCategoryAuthor = (a) => !!a &&
   (a.officialScorp === true ||
    String(a.username || '').toLowerCase() === 'italo');
+// v44 correcao Italo 30/12: conta oficial de pais/tema (afiliada
+// ao @s: @scorpbrasil, @scorpchina, @scorpesportes...) publica
+// SEM identidade no feed/Curtos mesmo sem mandar category: o
+// servidor marca category=<sufixo do @> (brasil/china/esportes)
+// e categoryFeed=true em post de topo. @s/@empresas/@italo e
+// conta real seguem normais. Cliente usa category p/ peso
+// (Brasil mais peso na intercalacao).
+const countryThemeCategoryOf = (a) => {
+  if (!a || a.officialScorp !== true) return null;
+  const aff = String(a.affiliatedTo || '').replace(/^@/, '')
+    .toLowerCase();
+  const uname = String(a.username || '').toLowerCase();
+  if (aff !== 's' || !/^scorp[a-z0-9]+$/.test(uname)) return null;
+  return uname.slice('scorp'.length) || null;
+};
 const cleanCategory = (v) => {
   if (typeof v !== 'string') return null;
   const c = v.trim().replace(/\s+/g, ' ');
@@ -803,9 +818,11 @@ function sanitizeCategoryFields(post, author) {
     delete post.sourceCredit;
     return post;
   }
-  const category = cleanCategory(post.category);
+  const derived = countryThemeCategoryOf(author);
+  const category = cleanCategory(post.category) || derived;
   if (category) post.category = category; else delete post.category;
-  post.categoryFeed = !!category && post.categoryFeed === true;
+  post.categoryFeed = !!category && !post.replyToId &&
+    (post.categoryFeed === true || !!derived);
   const credit = cleanSourceCredit(post.sourceCredit);
   if (credit) post.sourceCredit = credit; else delete post.sourceCredit;
   return post;
@@ -1420,8 +1437,10 @@ export class ScorpState {
     const author = (this.db.accounts || []).find(a =>
       a.id === post.authorId);
     if (isCategoryAuthor(author)) {
-      out.category = cleanCategory(post.category);
-      out.categoryFeed = !!out.category && post.categoryFeed === true;
+      const derived = countryThemeCategoryOf(author);
+      out.category = cleanCategory(post.category) || derived;
+      out.categoryFeed = !!out.category && !post.replyToId &&
+        (post.categoryFeed === true || !!derived);
       out.sourceCredit = cleanSourceCredit(post.sourceCredit);
     } else {
       out.category = null; out.categoryFeed = false;
@@ -1512,11 +1531,13 @@ export class ScorpState {
   categoryFeedVisibleTo(post, me) {
     if (!me || me.receiveCategoryContent !== false) return true;
     if (!post || post.authorId === me.id) return true;
-    if (!(post.categoryFeed === true && cleanCategory(post.category)))
-      return true;
-    // Campo forjado legado de comum nao e categoryFeed de verdade.
     const author = (this.db.accounts || []).find(a =>
       a.id === post.authorId);
+    const isFeed = !post.replyToId &&
+      ((post.categoryFeed === true && cleanCategory(post.category)) ||
+       !!countryThemeCategoryOf(author));
+    if (!isFeed) return true;
+    // Campo forjado legado de comum nao e categoryFeed de verdade.
     return !isCategoryAuthor(author);
   }
   // v44 interesses derivados (sem tabela nova): categorias dos

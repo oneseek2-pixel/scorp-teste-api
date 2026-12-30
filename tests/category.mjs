@@ -277,5 +277,48 @@ ok('descurtir recalcula o interesse (derivado, sem tabela)',
   stateInt2.categoryInterests[0].score === 2,
   JSON.stringify(stateInt2.categoryInterests));
 
+// ---- correcao 30/12: pais/tema sem campo = sem identidade ----
+const brasil = api.db.accounts.find(a => a.username === 'scorpbrasil');
+const china = api.db.accounts.find(a => a.username === 'scorpchina');
+const sAcc = api.db.accounts.find(a => a.username === 's');
+ok('@scorpbrasil/@scorpchina/@s existem e afiliacao certa',
+  !!brasil?.officialScorp && brasil.affiliatedTo === 's' &&
+  !!china?.officialScorp && china.affiliatedTo === 's' && !!sAcc,
+  JSON.stringify([brasil?.affiliatedTo, china?.affiliatedTo]));
+const tBrasil = await injectSession(brasil.id, 'tok-brasil-cat');
+const rBrasil = await j('POST', '/api/posts', { posts: [
+  mkPost('p_brasil_semcampo', brasil.id,
+    { media: [{ type: 'video', url: 'https://x/v.mp4' }] }),
+  mkPost('p_brasil_reply', brasil.id, { replyToId: 'p_cat_italo' }),
+] }, tBrasil);
+const pBrasil = rBrasil.data.posts.find(p => p.id === 'p_brasil_semcampo');
+ok('video @scorpbrasil sem category sai category=brasil+categoryFeed',
+  pBrasil.category === 'brasil' && pBrasil.categoryFeed === true,
+  JSON.stringify(pBrasil));
+const pBrasilReply = rBrasil.data.posts.find(p => p.id === 'p_brasil_reply');
+ok('resposta de pais/tema nao vira categoryFeed (so topo)',
+  pBrasilReply.categoryFeed === false, JSON.stringify(pBrasilReply));
+// legado no banco (sem campo) tambem sai marcado na leitura
+api.db.state.posts.push(mkPost('p_china_legado', china.id,
+  { media: [{ type: 'video', url: 'https://x/c.mp4' }] }));
+api.db.state.posts.push(mkPost('p_s_normal', sAcc.id));
+const anon2 = (await j('GET', '/api/state')).data;
+const pChina = postIn(anon2, 'p_china_legado');
+ok('legado @scorpchina sai category=china+categoryFeed no state',
+  pChina.category === 'china' && pChina.categoryFeed === true,
+  JSON.stringify(pChina));
+const pS = postIn(anon2, 'p_s_normal');
+ok('@s segue normal (sem categoria forcada)',
+  pS.category === null && pS.categoryFeed === false,
+  JSON.stringify(pS));
+await j('POST', '/api/me/preferences',
+  { receiveCategoryContent: false }, t1);
+const stateOff2 = (await j('GET', '/api/state', undefined, t1)).data;
+ok('opt-out nao recebe pais/tema sem campo; @s continua',
+  !postIn(stateOff2, 'p_brasil_semcampo') &&
+  !postIn(stateOff2, 'p_china_legado') &&
+  !!postIn(stateOff2, 'p_s_normal'),
+  JSON.stringify((stateOff2.posts || []).map(p => p.id)));
+
 console.log(`\ncategory: ${pass} passaram, ${fail} falharam`);
 process.exit(fail ? 1 : 0);
