@@ -4468,6 +4468,59 @@ const CATEGORY_SEED_POSTS_40 = [
   ['p_cat_20261231_k2439', 'scorppodcasts', "Análise da Psique do Eleitorado e Resiliência Eleitoral de Lula No De", 'gh:videos-5000-e/7677660240225062152', '2026-12-31T15:00:00.000Z', true, true],
   ['p_cat_20261231_k2440', 'scorpbrasil', "Amanhã no YouTube as 18h!", 'gh:videos-5000-e/7703759075984772373', '2026-12-31T14:59:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 50 shortsOnly.
+const CATEGORY_SEED_POSTS_41 = [
+  ['p_cat_20261231_k2441', 'scorpmusica', "toda desconfiada kkk", 'gh:videos-5000-e/6989054628042165509', '2026-12-31T15:27:00.000Z', true, true],
+  ['p_cat_20261231_k2442', 'scorpmemes', "•• 'AÊ THIAGO VENTURA' Kkkkkk", 'gh:videos-5000-e/7347507426012171522', '2026-12-31T15:26:00.000Z', true, true],
+  ['p_cat_20261231_k2443', 'scorpgames', "Theophilo", 'gh:videos-5000-e/7393387275763141893', '2026-12-31T15:25:00.000Z', true, true],
+  ['p_cat_20261231_k2444', 'scorpmemes', "A curiosa", 'gh:videos-5000-e/7445804550470077702', '2026-12-31T15:24:00.000Z', true, true],
+  ['p_cat_20261231_k2445', 'scorpculinaria', "Pode curtir sem medo no The Town que CIF cuida da limpeza do seu tênis no festival P u b", 'gh:videos-5000-e/7550795722631712056', '2026-12-31T15:23:00.000Z', true, true],
+  ['p_cat_20261231_k2446', 'scorpmemes', "Que calor é esse gente", 'gh:videos-5000-e/7589732168184761618', '2026-12-31T15:22:00.000Z', true, true],
+  ['p_cat_20261231_k2447', 'scorpviagens', "quando o doidinho do centro conta sobre a vida dele", 'gh:videos-5000-e/7637635630020775185', '2026-12-31T15:21:00.000Z', true, true],
+  ['p_cat_20261231_k2448', 'scorpbrasil', "BORA BRASILLLLLL", 'gh:videos-5000-e/7655096866912111893', '2026-12-31T15:20:00.000Z', true, true],
+  ['p_cat_20261231_k2449', 'scorpbrasil', "Alemanha eliminada da copa do mundo pelo Paraguai haha", 'gh:videos-5000-e/7656981263059848469', '2026-12-31T15:19:00.000Z', true, true],
+  ['p_cat_20261231_k2450', 'scorpculinaria', "Uma capanha Bica CORPORATIONS", 'gh:videos-5000-e/7659066073068997909', '2026-12-31T15:18:00.000Z', true, true],
+  ['p_cat_20261231_k2451', 'scorpesportes', "Tem umas mina aí ?", 'gh:videos-5000-e/7678489328464432391', '2026-12-31T15:17:00.000Z', true, true],
+  ['p_cat_20261231_k2452', 'scorpmemes', "carolina", 'gh:videos-5000-e/7699879382747335944', '2026-12-31T15:16:00.000Z', true, true],
+  ['p_cat_20261231_k2453', 'scorpbrasil', "um marmanjo vestido de princesa kkkk", 'gh:videos-5000-e/7704366755182873863', '2026-12-31T15:15:00.000Z', true, true],
+  ['p_cat_20261231_k2454', 'scorpmemes', "Do nada o prato kkkk", 'gh:videos-5000-e/7708857926865161492', '2026-12-31T15:14:00.000Z', true, true],
+  ['p_cat_20261231_k2455', 'scorpmusica', "Bota pra Subir! Ouça “BUGGY” no Spotify", 'gh:videos-5000-e/7724893637955325192', '2026-12-31T15:13:00.000Z', true, true],
+  ['p_cat_20261231_k2456', 'scorpmusica', "Tá bem pertim de sextar! Bora pro esquenta", 'gh:videos-5000-e/7717784560234204422', '2026-12-31T15:12:00.000Z', true, true],
+  ['p_cat_20261231_k2457', 'scorpmusica', "IMPROVAVEL", 'gh:videos-5000-e/7688766114121256212', '2026-12-31T15:11:00.000Z', true],
+  ['p_cat_20261231_k2458', 'scorpbrasil', "Hoje não é quinta-feira, mas vamos de TBT! No episódio passado de J", 'gh:videos-5000-e/7723988124728184071', '2026-12-31T15:10:00.000Z', true, true],
+  ['p_cat_20261231_k2459', 'scorppodcasts', "Luquet4 ganhou um rolex de 115 mil reais!!", 'gh:videos-5000-e/7721924960456887573', '2026-12-31T15:09:00.000Z', true, true],
+  ['p_cat_20261231_k2460', 'scorpbrasil', "Eu carregando a loja da FRAN no colo", 'gh:videos-5000-e/7719661547802479878', '2026-12-31T15:08:00.000Z', true, true],
+  ['p_cat_20261231_k2461', 'scorppodcasts', "CAIRAM DOIS MIL CONTANEIRS NO MAR O jornalista Jor", 'gh:videos-5000-e/7705140361848573192', '2026-12-31T15:07:00.000Z', true, true],
+  ['p_cat_20261231_k2462', 'scorpmemes', "Chibatada medonha", 'gh:videos-5000-e/6987049789162589446', '2026-12-31T15:06:00.000Z', true, true],
+  ['p_cat_20261231_k2463', 'scorpbrasil', "Ta osso viu, viciada em dançar assim KAKAKA", 'gh:videos-5000-e/7581672164001172756', '2026-12-31T15:05:00.000Z', true, true],
+  ['p_cat_20261231_k2464', 'scorpmemes', "Kkkkkkkk eu tô caído", 'gh:videos-5000-e/7597936448372837639', '2026-12-31T15:04:00.000Z', true, true],
+  ['p_cat_20261231_k2465', 'scorpbrasil', "Finalmente meu feat com a Sangalo saiuu! Já ouviu Lugar Perfeito hoje?", 'gh:videos-5000-e/7446828338372480262', '2026-12-31T15:03:00.000Z', true, true],
+  ['p_cat_20261231_k2466', 'scorpbrasil', "Se meu coração não parou ontem, ele não para nunca mais", 'gh:videos-5000-e/7449875978811149573', '2026-12-31T15:02:00.000Z', true, true],
+  ['p_cat_20261231_k2467', 'scorpmemes', "Mais uma charada pra vocês", 'gh:videos-5000-e/7013781548528979205', '2026-12-31T15:01:00.000Z', true, true],
+  ['p_cat_20261231_k2468', 'scorpmemes', "Namorar uma narcisista me adoeceu MUITO, vocês não fazem ideia de tudo que eu passei!", 'gh:videos-5000-e/7478944752117779718', '2026-12-31T15:00:00.000Z', true, true],
+  ['p_cat_20261231_k2469', 'scorpmemes', "Vai descer... vai descer", 'gh:videos-5000-e/7700385343425514773', '2026-12-31T14:59:00.000Z', true, true],
+  ['p_cat_20261231_k2470', 'scorpmemes', "O que você faria?", 'gh:videos-5000-e/7045231929775475974', '2026-12-31T14:58:00.000Z', true, true],
+  ['p_cat_20261231_k2471', 'scorpmemes', "VC E QUEM", 'gh:videos-5000-e/7627247239815122197', '2026-12-31T14:57:00.000Z', true, true],
+  ['p_cat_20261231_k2472', 'scorpbrasil', "Primavera no ar e coleção nova das no meu closet", 'gh:videos-5000-e/7681670603006348552', '2026-12-31T14:56:00.000Z', true, true],
+  ['p_cat_20261231_k2473', 'scorpbrasil', "Comente com um emoji sobre essa VAMPIRINHA", 'gh:videos-5000-e/7594646823202000149', '2026-12-31T14:55:00.000Z', true, true],
+  ['p_cat_20261231_k2474', 'scorpbrasil', "E cantam o hit 'Terremoto' no 2019!", 'gh:videos-5000-e/7714710871422799122', '2026-12-31T14:54:00.000Z', true, true],
+  ['p_cat_20261231_k2475', 'scorpmemes', "Poucos filmes são tão assustadores quanto ligar a televisão na TV Senado", 'gh:videos-5000-e/7684018306138901767', '2026-12-31T14:53:00.000Z', true, true],
+  ['p_cat_20261231_k2476', 'scorpbrasil', "Icônico! Amanda Araújo relembrou o momento em que Richarlison assumiu que estava em um", 'gh:videos-5000-e/7649769648736537876', '2026-12-31T14:52:00.000Z', true, true],
+  ['p_cat_20261231_k2477', 'scorpbrasil', "Rio Quente Resorts", 'gh:videos-5000-e/7659957834460695828', '2026-12-31T14:51:00.000Z', true, true],
+  ['p_cat_20261231_k2478', 'scorpbrasil', "Já tinha ouvido falar desse cantinho secreto pra foto perfeita com o", 'gh:videos-5000-e/7608681048754375956', '2026-12-31T14:50:00.000Z', true, true],
+  ['p_cat_20261231_k2479', 'scorpbrasil', "A tardigrade is difficult to see without magnification, yet it lives", 'gh:videos-5000-e/7637581966396656909', '2026-12-31T14:49:00.000Z', true, true],
+  ['p_cat_20261231_k2480', 'scorpbrasil', "E eu que levei meus colaboradores no Centro Municipal de Adoção do CO", 'gh:videos-5000-e/7512098393162779960', '2026-12-31T14:48:00.000Z', true, true],
+  ['p_cat_20261231_k2481', 'scorpbrasil', "Publicidade Sobrou ceia de Natal? É hora de sanduichar com os pães", 'gh:videos-5000-e/7723319886671334677', '2026-12-31T14:47:00.000Z', true, true],
+  ['p_cat_20261231_k2482', 'scorpbrasil', "Dica para NÃO PAGAR IPVA! Quer saber como economizar no IPVA e até ze", 'gh:videos-5000-e/7602365544926301448', '2026-12-31T14:46:00.000Z', true, true],
+  ['p_cat_20261231_k2483', 'scorpbrasil', "Se nessas dicas de viagem para não ser furtado!", 'gh:videos-5000-e/7258046968851631365', '2026-12-31T14:45:00.000Z', true, true],
+  ['p_cat_20261231_k2484', 'scorpbrasil', "O napalm é um composto que pode, MAS NÃO DEVE, ser replicado em casa", 'gh:videos-5000-e/7460629865633516806', '2026-12-31T14:44:00.000Z', true, true],
+  ['p_cat_20261231_k2485', 'scorpbrasil', "Eu estava pleno na rede nas piscinas naturais da Praia de Lages, em A", 'gh:videos-5000-e/7366786438995643654', '2026-12-31T14:43:00.000Z', true, true],
+  ['p_cat_20261231_k2486', 'scorpbrasil', "Aqui te contamos os destinos mais visitados pelos brasileiros usando", 'gh:videos-5000-e/7233481613307301126', '2026-12-31T14:42:00.000Z', true, true],
+  ['p_cat_20261231_k2487', 'scorpbrasil', "Onde já se viu estação espacial parada?", 'gh:videos-5000-e/7445329360996830469', '2026-12-31T14:41:00.000Z', true, true],
+  ['p_cat_20261231_k2488', 'scorpbrasil', "This 'roar' can be heard up to two miles away!", 'gh:videos-5000-e/7455271336290651425', '2026-12-31T14:40:00.000Z', true, true],
+  ['p_cat_20261231_k2489', 'scorpbrasil', "Com Só de olhar dá para saber que esse petit", 'gh:videos-5000-e/7068264930021051653', '2026-12-31T14:39:00.000Z', true, true],
+  ['p_cat_20261231_k2490', 'scorpbrasil', "This isn’t just a dive. It’s history! accomplished th", 'gh:videos-5000-e/7668521423576517902', '2026-12-31T14:38:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -4509,6 +4562,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_38', CATEGORY_SEED_POSTS_38],
   ['categorySeed5000_39', CATEGORY_SEED_POSTS_39],
   ['categorySeed5000_40', CATEGORY_SEED_POSTS_40],
+  ['categorySeed5000_41', CATEGORY_SEED_POSTS_41],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -6285,7 +6339,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 99, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 100, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
