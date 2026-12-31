@@ -8782,7 +8782,11 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 126, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 127, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length,
+          ...(url.searchParams.get('dbSizes') ? { dbSizes: Object.fromEntries(
+            Object.entries(db).map(([k, v]) => [k, JSON.stringify(v)?.length || 0])),
+            stateSizes: Object.fromEntries(Object.entries(db.state || {})
+              .map(([k, v]) => [k, JSON.stringify(v)?.length || 0])) } : {}) });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
