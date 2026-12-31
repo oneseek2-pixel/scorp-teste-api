@@ -7140,6 +7140,7 @@ export class ScorpState {
       // resto e ensureRooms tenta de novo na primeira rota de sala.
       try { await this.ensureRooms(); } catch (e) {
         console.error('salas nao carregaram na subida:', String(e?.message || e)); }
+      this.cleanupOrphanUploads();
       // v70: nao salvar db inteiro na subida (CPU/quota 1101 com
       // seed grande); proxima escrita persiste. Seed reaplica
       // idempotente se reiniciar antes.
@@ -7260,6 +7261,36 @@ export class ScorpState {
       !/^Post de auditoria de perfil/.test(p.text || p.content || '') &&
       !/Prova de migração para o Cloudflare|Prova Cloudflare \(teste\)/.test(p.text || p.content || '') &&
       !/^Estou ao vivo agora no Space: "(teste|Prova Cloudflare)/.test(p.text || p.content || ''));
+  }
+
+  /* v129: uploads orfaos (lotes antigos ja hospedados no GitHub)
+     encheram o storage do DO (4,2 GB + base64 > limite gratis) e
+     toda escrita morria em 1101. Apaga so o que ninguem referencia:
+     fora do db, fora dos seeds, sem roomId. */
+  async cleanupOrphanUploads() {
+    if (this._cleanupDone) return; this._cleanupDone = true;
+    try {
+      const referenced = new Set();
+      const scan = (v) => { const m = String(v || '').match(/\/api\/uploads\/([A-Za-z0-9_-]+)/g) || [];
+        for (const x of m) referenced.add(x.split('/').pop()); };
+      scan(JSON.stringify(this.db.state || {}));
+      scan(JSON.stringify(this.db.accounts || []));
+      scan(JSON.stringify(this.roomsData || {}));
+      for (const t of SEED_TUPLE_BY_ID.values()) scan(t[3]);
+      const orphans = Object.entries(this.db.uploads || {})
+        .filter(([id, u]) => !referenced.has(id) && !u.roomId);
+      if (orphans.length < 10) return;
+      let freed = 0;
+      for (const [id, u] of orphans) {
+        const keys = Array.from({ length: u.parts || 1 }, (_, i) => `upload:${id}:${i}`);
+        for (let i = 0; i < keys.length; i += 128)
+          await this.ctx.storage.delete(keys.slice(i, i + 128));
+        freed += u.size || 0; delete this.db.uploads[id];
+      }
+      this.cleanupFreed = freed;
+      console.log('cleanup uploads orfaos:', orphans.length, freed);
+      await this.save({ bump: false });
+    } catch (e) { console.error('cleanup uploads falhou:', e?.message || e); }
   }
 
   async save({ bump = true } = {}) {
@@ -8782,7 +8813,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 128, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0),
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 129, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0,
           ...(url.searchParams.get('dbSizes') ? { dbSizes: Object.fromEntries(
             Object.entries(db).map(([k, v]) => [k, JSON.stringify(v)?.length || 0])),
             stateSizes: Object.fromEntries(Object.entries(db.state || {})
