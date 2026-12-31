@@ -1,0 +1,26 @@
+import { ScorpState } from '../worker/src/index.js';
+import fs from 'node:fs';
+let pass=0,fail=0;const ok=(n,c,e='')=>{c?(pass++,console.log('  ok  '+n)):(fail++,console.log('FALHA '+n+' '+e))};
+// storage mock com limite de 2MB por valor (SQLite DO) e db legado >2MB
+const big='x'.repeat(2_500_000);
+const store=new Map([['db',{accounts:[],sessions:{},uploads:{},state:{posts:[],users:[],followEdges:{},conversations:[{id:'c1',blob:big}]},updatedAt:new Date().toISOString()}]]);
+const putOne=(k,v)=>{const size=typeof v==='string'?v.length:JSON.stringify(v).length;if(size>2_000_000)throw new Error('value too large');store.set(k,v)};
+const ctx={_init:null,blockConcurrencyWhile(fn){this._init=fn()},storage:{async get(k){return Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,store.get(x)])):store.get(k)},async put(k,v){if(k&&typeof k==='object')for(const[a,b]of Object.entries(k))putOne(a,b);else putOne(k,v)},async delete(k){for(const x of[].concat(k))store.delete(x)}}};
+const api=new ScorpState(ctx,{});await ctx._init;
+const j=async(method,p,body,token)=>{const r=await api.fetch(new Request('http://local'+p,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)}));let data=null;try{data=await r.json()}catch{}return{status:r.status,data}};
+ok('health v126',(await j('GET','/api/health')).data.version===126);
+const a=await j('POST','/api/auth/register',{name:'Prova Upload',username:'prova_upf',email:'prova_upf@exemplo.com',birthDate:'1990-01-01',password:'conta12345'});
+ok('cadastro com db >2MB nao morre',a.status===200&&!!a.data.token,JSON.stringify(a).slice(0,200));
+const img=fs.readFileSync(process.env.HOME+'/workspace/user/files/590C8755-1568-4329-919A-034326D9B3CC-photo-C9897876-A982-4857-863F-5EF75C0B8F05.jpg');
+const up=await api.fetch(new Request('http://local/api/upload',{method:'POST',headers:{'Content-Type':'image/jpeg',Authorization:'Bearer '+a.data.token},body:img}));
+const upd=await up.json().catch(()=>({}));
+ok('upload imagem 200',up.status===200&&!!upd.url,up.status+' '+JSON.stringify(upd));
+const got=await api.fetch(new Request('http://local'+upd.url));
+ok('imagem volta igual',got.status===200&&(await got.arrayBuffer()).byteLength===img.length);
+const post=await j('POST','/api/posts',{posts:[{id:'p_prova_upf',authorId:a.data.user.id,content:'Feliz 2027 prova',media:[{type:'image',url:'https://scorp-teste-api.oneseek2.workers.dev'+upd.url,width:828,height:1035}],createdAt:new Date().toISOString()}]},a.data.token);
+ok('postar imagem 200',post.status===200,JSON.stringify(post).slice(0,200));
+ok('db fatiado gravado',store.has('db2:meta')&&store.get('db2:meta').parts>5,JSON.stringify(store.get('db2:meta')));
+const ctx2={...ctx,_init:null};const api2=new ScorpState(ctx2,{});await ctx2._init;
+const h2=await api2.fetch(new Request('http://local/api/health'));const hd=await h2.json();
+ok('recarrega do fatiado',hd.users>=42&&hd.dbBytes>2_500_000,JSON.stringify(hd));
+console.log(`\n${pass} pass, ${fail} fail`);process.exit(fail?1:0);

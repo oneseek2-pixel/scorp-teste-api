@@ -7113,8 +7113,20 @@ export class ScorpState {
     // Carrega do storage antes de atender qualquer requisição.
     ctx.blockConcurrencyWhile(async () => {
       try {
-        const stored = await ctx.storage.get('db');
-        this.db = (stored && typeof stored === 'object') ? stored : freshDb();
+        // v126: db fatiado (db2:meta + db2:<n>); legado 'db' de reserva.
+        const meta = await ctx.storage.get('db2:meta');
+        if (meta && meta.parts > 0) {
+          const keys = Array.from({length: meta.parts}, (_, i) => 'db2:' + i);
+          const found = await ctx.storage.get(keys);
+          let json = '';
+          for (const k of keys) { const part = found.get(k);
+            if (typeof part !== 'string') throw new Error('db fatiado: parte ausente');
+            json += part; }
+          this.db = JSON.parse(json); this.dbBytes = json.length;
+        } else {
+          const stored = await ctx.storage.get('db');
+          this.db = (stored && typeof stored === 'object') ? stored : freshDb();
+        }
       } catch (e) {
         this.persistError = String(e?.message || e);
         console.error('persistência falhou ao carregar:', this.persistError);
@@ -7261,8 +7273,25 @@ export class ScorpState {
       }
     }
     try {
-      // db.uploads guarda só metadados; os dados ficam nas chaves próprias.
-      await this.ctx.storage.put('db', this.db);
+      // v126: valor único 'db' passou do limite do storage do DO e
+      // toda escrita morria em 1101 (Safari: "Load failed"). Fatia o
+      // JSON em chaves de 400 mil caracteres + meta por último.
+      const nowMs = Date.now();
+      for (const [k, v] of Object.entries(this.db.sessions || {}))
+        if (v && typeof v === 'object' && nowMs - (v.createdAt || 0) > SESSION_TTL_MS)
+          delete this.db.sessions[k];
+      const json = JSON.stringify(this.db);
+      this.dbBytes = json.length;
+      const SLICE = 400_000;
+      const parts = Math.max(1, Math.ceil(json.length / SLICE));
+      for (let start = 0; start < parts; start += 20) {
+        const batch = {};
+        for (let i = start; i < Math.min(parts, start + 20); i++)
+          batch['db2:' + i] = json.slice(i * SLICE, (i + 1) * SLICE);
+        await this.ctx.storage.put(batch);
+      }
+      await this.ctx.storage.put('db2:meta',
+        { parts, bytes: json.length, updatedAt: this.db.updatedAt });
       this.lastPersistAt = new Date().toISOString();
       this.persistError = null;
     } catch (e) {
@@ -8753,7 +8782,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 125, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 126, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
@@ -9762,8 +9791,12 @@ export class ScorpState {
           return send(429, { error: 'Muitos uploads seguidos. Espere um pouco.' });
         if (raw.length > 25_000_000) return send(413, { error: 'Arquivo maior que 25 MB (limite do servidor de teste).' });
         const id = randomHex(10);
-        await this.storeUpload(id, req.headers.get('content-type') || 'application/octet-stream', raw);
-        await this.save({ bump: false }); return send(200, { url: `/api/uploads/${id}` });
+        try { await this.storeUpload(id, req.headers.get('content-type') || 'application/octet-stream', raw); }
+        catch (e) { console.error('upload falhou:', e?.message || e);
+          return send(507, { error: 'Não deu para guardar o arquivo agora. Tente uma imagem menor ou de novo em instantes.' }); }
+        await this.save({ bump: false });
+        if (this.persistError) return send(507, { error: 'Não deu para guardar o arquivo agora. Tente de novo em instantes.' });
+        return send(200, { url: `/api/uploads/${id}` });
       }
       if (path === '/api/upload/chunk/init' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Não autenticado.' });
