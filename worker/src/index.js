@@ -7197,10 +7197,23 @@ export class ScorpState {
         const stored = await this.ctx.storage.get('db');
         this.db = (stored && typeof stored === 'object') ? stored : freshDb();
       }
-      this.dbLoadFailed = false;
+      this.dbLoadFailed = false; this.loadError = null;
       return true;
     } catch (e) {
-      this.persistError = String(e?.message || e);
+      this.loadError = String(e?.message || e);
+      // v134: db2 ilegivel (quota/corrompido) -> legado 'db' restaura
+      // contas/posts de antes da fatia, melhor que freshDb de 41 users.
+      try {
+        const legacy = await this.ctx.storage.get('db');
+        if (legacy && typeof legacy === 'object' &&
+            (legacy.accounts || []).length > 41) {
+          this.db = legacy; this.dbLoadFailed = false;
+          this.restoredFromLegacy = true;
+          console.error('db restaurado do legado:', this.loadError);
+          return true;
+        }
+      } catch {}
+      this.persistError = this.loadError;
       console.error('persistência falhou ao carregar:', this.persistError);
       this.dbLoadFailed = true;
       this._lastLoadRetry = Date.now();
@@ -7364,7 +7377,7 @@ export class ScorpState {
       await this.scheduleCleanup(60000); return;
     }
     const remaining = await this.cleanupOrphanUploadsStep();
-    if (remaining > 0) await this.scheduleCleanup(5000);
+    if (remaining > 0) await this.scheduleCleanup(30000);
   }
   async cleanupOrphanUploadsStep() {
     if (this._cleanupRunning) return this.cleanupRemaining ?? 1;
@@ -7383,7 +7396,8 @@ export class ScorpState {
         .filter(([id, u]) => !referenced.has(id) && !u.roomId);
       this.cleanupRemaining = orphans.length;
       if (!orphans.length) return 0;
-      const batch = orphans.slice(0, 5);
+      if (/rows written/i.test(this.persistError || '')) return orphans.length;
+      const batch = orphans.slice(0, 2);
       let freed = 0;
       for (const [id, u] of batch) {
         const keys = Array.from({ length: u.parts || 1 }, (_, i) => `upload:${id}:${i}`);
@@ -7395,7 +7409,9 @@ export class ScorpState {
       this.cleanupRemaining = orphans.length - batch.length;
       console.log('cleanup gradual:', batch.length,
         'restam', this.cleanupRemaining, 'liberado', freed);
-      await this.save({ bump: false });
+      this._cleanupSteps = (this._cleanupSteps || 0) + 1;
+      if (!this.cleanupRemaining || this._cleanupSteps % 10 === 0)
+        await this.save({ bump: false });
       return this.cleanupRemaining;
     } catch (e) {
       console.error('cleanup gradual falhou:', e?.message || e);
@@ -7426,12 +7442,16 @@ export class ScorpState {
       this.dbBytes = json.length;
       const SLICE = 400_000;
       const parts = Math.max(1, Math.ceil(json.length / SLICE));
-      for (let start = 0; start < parts; start += 20) {
-        const batch = {};
-        for (let i = start; i < Math.min(parts, start + 20); i++)
-          batch['db2:' + i] = json.slice(i * SLICE, (i + 1) * SLICE);
-        await this.ctx.storage.put(batch);
+      // v134: so grava fatia que mudou (rows written do free tier).
+      this._sliceCache = this._sliceCache || [];
+      const batch = {};
+      for (let i = 0; i < parts; i++) {
+        const slice = json.slice(i * SLICE, (i + 1) * SLICE);
+        if (this._sliceCache[i] !== slice) batch['db2:' + i] = slice;
       }
+      if (Object.keys(batch).length) await this.ctx.storage.put(batch);
+      this._sliceCache = Array.from({ length: parts },
+        (_, i) => json.slice(i * SLICE, (i + 1) * SLICE));
       await this.ctx.storage.put('db2:meta',
         { parts, bytes: json.length, updatedAt: this.db.updatedAt });
       this.lastPersistAt = new Date().toISOString();
@@ -8929,7 +8949,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 133, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null,
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 134, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null, loadError: this.loadError || null, restoredFromLegacy: !!this.restoredFromLegacy,
           ...(url.searchParams.get('dbSizes') ? { topUploads: Object.entries(db.uploads||{})
             .map(([id,u])=>({id,type:u.type,size:u.size,room:!!u.roomId}))
             .sort((a,b)=>b.size-a.size).slice(0,15),
