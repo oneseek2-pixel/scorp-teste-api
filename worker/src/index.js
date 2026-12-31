@@ -5074,6 +5074,76 @@ const CATEGORY_SEED_POSTS_48 = [
   ['p_cat_20261231_k3021', 'scorpbrasil', "Marque a bestie que vai estar pleníssima viajando pela Itália com voc", 'gh:videos-5000-f/7578514091250027793', '2026-12-31T15:37:00.000Z', true, true],
   ['p_cat_20261231_k3022', 'scorpbrasil', "Rarely seen by humans, a humpback whale birth is a truly special mome", 'gh:videos-5000-f/7643877466615860494', '2026-12-31T15:36:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 67 shortsOnly.
+const CATEGORY_SEED_POSTS_49 = [
+  ['p_cat_20261231_k3023', 'scorpmusica', "Nós é dog de raça Pedrinho", 'gh:videos-5000-f/7036027232791416069', '2026-12-31T17:02:00.000Z', true, true],
+  ['p_cat_20261231_k3024', 'scorpmemes', "106kg / 74kg", 'gh:videos-5000-f/7060598519291202822', '2026-12-31T17:01:00.000Z', true, true],
+  ['p_cat_20261231_k3025', 'scorpmemes', "SEMANA QUE VEM NOIS VAI TA COMO? KKKKKKKKK chegou e", 'gh:videos-5000-f/7164111375311113478', '2026-12-31T17:00:00.000Z', true, true],
+  ['p_cat_20261231_k3026', 'scorpbrasil', "•• TERAPIA AO VIVO com e Vida Loka", 'gh:videos-5000-f/7395854555860192513', '2026-12-31T16:59:00.000Z', true, true],
+  ['p_cat_20261231_k3027', 'scorpmemes', "AGORA FOI LONGE DEMAIS. O Siriús black disse: Jamais um girassol ganh", 'gh:videos-5000-f/7526255623114116358', '2026-12-31T16:58:00.000Z', true, true],
+  ['p_cat_20261231_k3028', 'scorpmemes', "E esses são os que trai ainda", 'gh:videos-5000-f/7581989517872074005', '2026-12-31T16:57:00.000Z', true, true],
+  ['p_cat_20261231_k3029', 'scorpmemes', "Mais alguém assim? Brother Brasil", 'gh:videos-5000-f/7593169710473104658', '2026-12-31T16:56:00.000Z', true, true],
+  ['p_cat_20261231_k3030', 'scorpmemes', "obrigado papai do céu Ib:", 'gh:videos-5000-f/7625109566132407568', '2026-12-31T16:55:00.000Z', true, true],
+  ['p_cat_20261231_k3031', 'scorpbrasil', "nossa que engraçado viu ib:", 'gh:videos-5000-f/7652860322608418056', '2026-12-31T16:54:00.000Z', true, true],
+  ['p_cat_20261231_k3032', 'scorpbrasil', "Estou sem acreditar até agora! Mas a torcida que nunca abandona já s", 'gh:videos-5000-f/7662889167084342549', '2026-12-31T16:53:00.000Z', true, true],
+  ['p_cat_20261231_k3033', 'scorpgames', "Homem aranha um novo dia", 'gh:videos-5000-f/7665163223003352321', '2026-12-31T16:52:00.000Z', true, true],
+  ['p_cat_20261231_k3034', 'scorpculinaria', "O colchão de bolo eu fiz! E agora? O que devo fazer?", 'gh:videos-5000-f/7667687101722316052', '2026-12-31T16:51:00.000Z', true, true],
+  ['p_cat_20261231_k3035', 'scorpmemes', "Quando alguém me oferece pra contar trufas kkkkk", 'gh:videos-5000-f/7702168354949287188', '2026-12-31T16:50:00.000Z', true, true],
+  ['p_cat_20261231_k3036', 'scorpbrasil', "desmonte-se comigo", 'gh:videos-5000-f/7705955945750203649', '2026-12-31T16:49:00.000Z', true, true],
+  ['p_cat_20261231_k3037', 'scorpmemes', "Com muita honra sou Destaque da Portela no Carnaval 2027!", 'gh:videos-5000-f/7707778661310663957', '2026-12-31T16:48:00.000Z', true, true],
+  ['p_cat_20261231_k3038', 'scorpmemes', "To avistando um “V” em.... ta vindo ai", 'gh:videos-5000-f/7712250742773648661', '2026-12-31T16:47:00.000Z', true, true],
+  ['p_cat_20261231_k3039', 'scorpviagens', "Top 4 lugares que dormimos de em", 'gh:videos-5000-f/7501411061350862086', '2026-12-31T16:46:00.000Z', true, true],
+  ['p_cat_20261231_k3040', 'scorpcinema', "Chegamos ao último episódio e eu não tenho um pingo de estrutura. Nes", 'gh:videos-5000-f/7718177617102327047', '2026-12-31T16:45:00.000Z', true, true],
+  ['p_cat_20261231_k3041', 'scorpculinaria', "Pavê de morango e laranja com especiarias |Publi Uma receita pode se", 'gh:videos-5000-f/7719538852377070869', '2026-12-31T16:44:00.000Z', true, true],
+  ['p_cat_20261231_k3042', 'scorpesportes', "MEMÓRIA PRESERVADA Diógenes nos deixa aos 25 anos, mas ficam as b", 'gh:videos-5000-f/7725091866735185160', '2026-12-31T16:43:00.000Z', true, true],
+  ['p_cat_20261231_k3043', 'scorpgames', "Lembra da primeira EVO que você evoluiu até o nível máximo? Dos efeit", 'gh:videos-5000-f/7721400440604134677', '2026-12-31T16:42:00.000Z', true, true],
+  ['p_cat_20261231_k3044', 'scorpnoticias', "Enormes nuvens cobriram o céu sobre Posadas, no nordeste da Argentina", 'gh:videos-5000-f/7725282129835265300', '2026-12-31T16:41:00.000Z', true, true],
+  ['p_cat_20261231_k3045', 'scorpviagens', "Um resort all inclusive impressionante em Punta Cana, com uma vanta", 'gh:videos-5000-f/7711011412826688789', '2026-12-31T16:40:00.000Z', true, true],
+  ['p_cat_20261231_k3046', 'scorpcinema', "ELA É A ZELDA! Bo Bragason aparece como a princesa Zelda no primei", 'gh:videos-5000-f/7722139972752461062', '2026-12-31T16:39:00.000Z', true, true],
+  ['p_cat_20261231_k3047', 'scorpculinaria', "Competição de bombom de morango", 'gh:videos-5000-f/7695094643268013332', '2026-12-31T16:38:00.000Z', true, true],
+  ['p_cat_20261231_k3048', 'scorpesportes', "E esse golaço de bicicleta do Pedro contra o Athletico em 2022?", 'gh:videos-5000-f/7724162108702674228', '2026-12-31T16:37:00.000Z', true, true],
+  ['p_cat_20261231_k3049', 'scorpgames', "Se liga nas dicas com o novo gelo fortaleza!", 'gh:videos-5000-f/7722693061519707393', '2026-12-31T16:36:00.000Z', true, true],
+  ['p_cat_20261231_k3050', 'scorpnoticias', "The Harpie Trail after a 58k UTMB", 'gh:videos-5000-f/7692855131511000353', '2026-12-31T16:35:00.000Z', true, true],
+  ['p_cat_20261231_k3051', 'scorpviagens', "Você subiria 999 degraus para chegar até o céu? Na Montanha Tianm", 'gh:videos-5000-f/7706213886508141844', '2026-12-31T16:34:00.000Z', true, true],
+  ['p_cat_20261231_k3052', 'scorpcinema', "Agenda bloqueada para a primeira diversão do ano! E aí, já tem co", 'gh:videos-5000-f/7720874326706212148', '2026-12-31T16:33:00.000Z', true, true],
+  ['p_cat_20261231_k3053', 'scorpculinaria', "O desafio de hoje foi sortear 2 coisas: um ingrediente e uma o", 'gh:videos-5000-f/7676202442421243157', '2026-12-31T16:32:00.000Z', true, true],
+  ['p_cat_20261231_k3054', 'scorpesportes', "QUE TIMAÇO! Marcelinho Huertas foi desafiado a montar sua seleção", 'gh:videos-5000-f/7724847079561907476', '2026-12-31T16:31:00.000Z', true, true],
+  ['p_cat_20261231_k3055', 'scorpgames', "Quem lembra?", 'gh:videos-5000-f/7721833384959364358', '2026-12-31T16:30:00.000Z', true, true],
+  ['p_cat_20261231_k3056', 'scorpnoticias', "SEPARAÇÃO DIFÍCIL - O 12º Batalhão do Corpo de Bombeiros Militar resg", 'gh:videos-5000-f/7725149356373904648', '2026-12-31T16:29:00.000Z', true, true],
+  ['p_cat_20261231_k3057', 'scorpviagens', "Parece que você entrou no mundo de Avatar, mas esse lugar existe de v", 'gh:videos-5000-f/7707302166477819156', '2026-12-31T16:28:00.000Z', true, true],
+  ['p_cat_20261231_k3058', 'scorpcinema', "Você está ansioso para o retorno de Avenida Brasil?", 'gh:videos-5000-f/7712937967605533953', '2026-12-31T16:27:00.000Z', true, true],
+  ['p_cat_20261231_k3059', 'scorpculinaria', "BROWNIE COM DOCE DE LEITE| A receita que vocês tanto", 'gh:videos-5000-f/7672404065455770900', '2026-12-31T16:26:00.000Z', true, true],
+  ['p_cat_20261231_k3060', 'scorpesportes', "ANDRÉ A CAMINHO DO NAPOLI! Bruno Andrade trouxe a informação de q", 'gh:videos-5000-f/7724763728708652289', '2026-12-31T16:25:00.000Z', true, true],
+  ['p_cat_20261231_k3061', 'scorpnoticias', "Pelo menos 62 pessoas morreram e mais de 100 ficaram feridas em um", 'gh:videos-5000-f/7719149149203041543', '2026-12-31T16:24:00.000Z', true, true],
+  ['p_cat_20261231_k3062', 'scorpviagens', "JÁ SALVA ESSE POST pra quando você for viajar para esse lugar incríve", 'gh:videos-5000-f/7620058731866475797', '2026-12-31T16:23:00.000Z', true, true],
+  ['p_cat_20261231_k3063', 'scorpcinema', "Um dos melhores casais de filme de romance Amor e redenção", 'gh:videos-5000-f/7673264625881779473', '2026-12-31T16:22:00.000Z', true, true],
+  ['p_cat_20261231_k3064', 'scorpculinaria', "Um dos momentos mais especiais da gestação: descobrir quem está chega", 'gh:videos-5000-f/7709252993308265748', '2026-12-31T16:21:00.000Z', true, true],
+  ['p_cat_20261231_k3065', 'scorpesportes', "ATÉ NA RESENHA TEM MERCADO DA BOLA! Neilton tava ali tentando conve", 'gh:videos-5000-f/7724448034678951188', '2026-12-31T16:20:00.000Z', true, true],
+  ['p_cat_20261231_k3066', 'scorpgames', "Tropa, tem algo chegando no Free Fire diferente de tudo que vocês já", 'gh:videos-5000-f/7722647246071762182', '2026-12-31T16:19:00.000Z', true, true],
+  ['p_cat_20261231_k3067', 'scorpnoticias', "O Ministério Público de Santa Catarina (MP-SC) estabeleceu um prazo", 'gh:videos-5000-f/7725279117205064981', '2026-12-31T16:18:00.000Z', true, true],
+  ['p_cat_20261231_k3068', 'scorpviagens', "Trenó em Canela sem freio kkkkk com quem você iria? Alpen Park", 'gh:videos-5000-f/7586374195878087957', '2026-12-31T16:17:00.000Z', true, true],
+  ['p_cat_20261231_k3069', 'scorpcinema', "Pra me amar, tem que desafiar o sistema. Há 5 anos, Matrix Resurrec", 'gh:videos-5000-f/7722251571777621269', '2026-12-31T16:16:00.000Z', true, true],
+  ['p_cat_20261231_k3070', 'scorpculinaria', "Sobremesa com gelatina zero 2 pacotes de gelatina zero Dissolver co", 'gh:videos-5000-f/7709292003229535509', '2026-12-31T16:15:00.000Z', true, true],
+  ['p_cat_20261231_k3071', 'scorpesportes', "GARANTO QUE ELE FAZ ATÉ MELHOR QUE A IA! Qualidade já é quase o so", 'gh:videos-5000-f/7724728143533116690', '2026-12-31T16:14:00.000Z', true, true],
+  ['p_cat_20261231_k3072', 'scorpgames', "Quando você precisa ELIMINAR seu próprio amigo no jogo", 'gh:videos-5000-f/7688514638635502866', '2026-12-31T16:13:00.000Z', true, true],
+  ['p_cat_20261231_k3073', 'scorpnoticias', "'A força da lei deve prevalecer' O secretário-geral da ONU, António", 'gh:videos-5000-f/7724766343437880598', '2026-12-31T16:12:00.000Z', true, true],
+  ['p_cat_20261231_k3074', 'scorpesportes', "This is better than 1st class : Andy Farrington, Mike Swanson,", 'gh:videos-5000-f/7712028646990482710', '2026-12-31T16:11:00.000Z', true, true],
+  ['p_cat_20261231_k3075', 'scorpesportes', "Heavyweight chamaaaaaaa", 'gh:videos-5000-f/7718641389902368013', '2026-12-31T16:10:00.000Z', true, true],
+  ['p_cat_20261231_k3076', 'scorpesportes', "One wave at Bells Beach", 'gh:videos-5000-f/7088549994206317870', '2026-12-31T16:09:00.000Z', true, true],
+  ['p_cat_20261231_k3077', 'scorpesportes', "VOCÊ PODE ASSISTIR ESSE TIME AO VIVO EM SÃO PAULO! Brasil x México,", 'gh:videos-5000-f/7707653460702825780', '2026-12-31T16:08:00.000Z', true, true],
+  ['p_cat_20261231_k3078', 'scorpesportes', "O primeiro de muitos, ídolo! Que alegria te ver vencer com a nossa ca", 'gh:videos-5000-f/7697747617782009096', '2026-12-31T16:07:00.000Z', true, true],
+  ['p_cat_20261231_k3079', 'scorpesportes', "A última foto de Miteiro perfilado de Bahia…", 'gh:videos-5000-f/7714878385754819847', '2026-12-31T16:06:00.000Z', true, true],
+  ['p_cat_20261231_k3080', 'scorpesportes', "Vitinho Alerrandro: os gols da vitória de 2 a 0 do Inter sobre o Ce", 'gh:videos-5000-f/7660343229992307975', '2026-12-31T16:05:00.000Z', true, true],
+  ['p_cat_20261231_k3081', 'scorpesportes', "Cazá Cazá! ‍", 'gh:videos-5000-f/7693990091311648006', '2026-12-31T16:04:00.000Z', true, true],
+  ['p_cat_20261231_k3082', 'scorpesportes', "Fala, paredão!", 'gh:videos-5000-f/7674789264168619282', '2026-12-31T16:03:00.000Z', true, true],
+  ['p_cat_20261231_k3083', 'scorpesportes', "A RESENHA DESSES DOIS É IMPARÁVEL!!! Mumuzinho e Thiago Silva é a", 'gh:videos-5000-f/7724018538180070657', '2026-12-31T16:02:00.000Z', true, true],
+  ['p_cat_20261231_k3084', 'scorpesportes', "Quem é mais no elenco da cazétv?", 'gh:videos-5000-f/7723712219812285716', '2026-12-31T16:01:00.000Z', true, true],
+  ['p_cat_20261231_k3085', 'scorpesportes', "E ainda meteu onda", 'gh:videos-5000-f/7719227047935069461', '2026-12-31T16:00:00.000Z', true, true],
+  ['p_cat_20261231_k3086', 'scorpesportes', "Shallow reef with caverns", 'gh:videos-5000-f/7713689488169405709', '2026-12-31T15:59:00.000Z', true, true],
+  ['p_cat_20261231_k3087', 'scorpesportes', "They packed dedication in their hand luggage", 'gh:videos-5000-f/7719890744437181718', '2026-12-31T15:58:00.000Z', true, true],
+  ['p_cat_20261231_k3088', 'scorpesportes', "And still ciryl gane remains the heavyweight king!", 'gh:videos-5000-f/7708274954965486878', '2026-12-31T15:57:00.000Z', true, true],
+  ['p_cat_20261231_k3089', 'scorpbrasil', "Qual moeda levar para a Argentina? Aqui te contamos sobre o Cartão", 'gh:videos-5000-f/7320620179409440005', '2026-12-31T15:56:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -5123,6 +5193,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_46', CATEGORY_SEED_POSTS_46],
   ['categorySeed5000_47', CATEGORY_SEED_POSTS_47],
   ['categorySeed5000_48', CATEGORY_SEED_POSTS_48],
+  ['categorySeed5000_49', CATEGORY_SEED_POSTS_49],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -6899,7 +6970,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 107, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 108, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
