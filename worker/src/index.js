@@ -2008,6 +2008,7 @@ const pubUser = (a, viewerId) => ({
   profileSticker: profileStickerOut(a),
   fanTeam: a.fanTeam && a.fanTeam.name ? { name: a.fanTeam.name, color: a.fanTeam.color || 'blue' } : null,
   isBot: false, authProvider: 'email', publicKeyJwk: a.publicKeyJwk || null,
+  dmPasswordSet: viewerId === a.id ? !!(a.dmPwHash && a.dmPwSalt) : false,
 });
 const COLLECTIONS = ['posts', 'users', 'spaces', 'communities', 'lists', 'conversations', 'notifications',
   'creatorSubscriptions', 'creatorTips', 'creatorPayouts', 'drafts', 'scheduledPosts', 'bookmarkFolders', 'trends', 'supportTickets', 'lgpdRequests', 'reports'];
@@ -2836,7 +2837,9 @@ export class ScorpState {
       followingIds: (st.followEdges && st.followEdges[myId]) || [],
       clearedConversations: cleared,
       users: (st.users || []).filter(userVisible).map(u => {
-        if (!u || u.id === myId) return u;
+        if (!u) return u;
+        if (u.id === myId) return { ...u,
+          dmPasswordSet: !!(me && me.dmPwHash && me.dmPwSalt) };
         const copy = { ...u, email: '', birthDate: '' };
         delete copy.premiumRedeemedToken; delete copy.inviteCode;
         return copy;
@@ -3565,7 +3568,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 62, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 63, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
@@ -3857,6 +3860,41 @@ export class ScorpState {
         if (String(body.newPassword || '').length < 6 || String(body.newPassword).length > 200)
           return send(400, { error: 'A nova senha deve ter pelo menos 6 caracteres.' });
         Object.assign(me, await hashPw(String(body.newPassword))); await this.save({ bump: false }); return send(200, { ok: true });
+      }
+      /* v63 senha da DM (dono 31/12): criar ao entrar no Bate-papo,
+         desbloquear por sessao e redefinir com a senha da conta.
+         Guarda SO salt+hash PBKDF2 na conta; texto nunca persiste
+         nem sai em state/pubUser (so dmPasswordSet p/ o dono). */
+      if (path === '/api/dm/password' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (this.rateLimited('dm-pw:' + me.id, 20, 10 * 60 * 1000))
+          return send(429, { error: 'Muitas tentativas. Espere alguns minutos.' });
+        const pw = String(body.password || '');
+        if (pw.length < 6 || pw.length > 200)
+          return send(400, { error: 'A senha da DM deve ter pelo menos 6 caracteres.' });
+        if (me.dmPwHash && me.dmPwSalt) {
+          const byCurrent = body.currentPassword &&
+            timingSafeEqualStr(await pbkdf2Hex(String(body.currentPassword), me.dmPwSalt), me.dmPwHash);
+          const byAccount = body.accountPassword &&
+            await checkPw(String(body.accountPassword), me);
+          if (!byCurrent && !byAccount)
+            return send(401, { error: 'Para trocar, informe a senha atual da DM ou a senha da conta.' });
+        }
+        const h = await hashPw(pw);
+        me.dmPwSalt = h.salt; me.dmPwHash = h.hash; me.dmPwAlgo = h.pwAlgo;
+        this.syncUserIntoState(me); await this.save({ bump: false });
+        return send(200, { ok: true, dmPasswordSet: true, user: pubUser(me, me.id) });
+      }
+      if (path === '/api/dm/password/verify' && req.method === 'POST') {
+        if (!me) return send(401, { error: 'Não autenticado.' });
+        if (this.rateLimited('dm-pw-verify:' + me.id, 20, 10 * 60 * 1000))
+          return send(429, { error: 'Muitas tentativas. Espere alguns minutos.' });
+        if (!me.dmPwHash || !me.dmPwSalt)
+          return send(409, { error: 'Você ainda não criou a senha da DM.' });
+        const okPw = timingSafeEqualStr(
+          await pbkdf2Hex(String(body.password || ''), me.dmPwSalt), me.dmPwHash);
+        if (!okPw) return send(401, { error: 'Senha da DM errada.' });
+        return send(200, { ok: true, dmPasswordSet: true, user: pubUser(me, me.id) });
       }
       if (path === '/api/me/preferences' &&
           (req.method === 'POST' || req.method === 'PATCH')) {
