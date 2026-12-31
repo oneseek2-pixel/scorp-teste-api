@@ -4446,6 +4446,28 @@ const CATEGORY_SEED_POSTS_39 = [
   ['p_cat_20261231_k2420', 'scorppodcasts', "Corte de podcast que tá bombando", 'gh:videos-5000-e/7686274000200256775', '2026-12-31T14:40:00.000Z', true],
   ['p_cat_20261231_k2421', 'scorpmusica', "Creusa quebrando tudo na praiaaaa", 'gh:videos-5000-e/7723688878011436296', '2026-12-31T14:39:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 19 shortsOnly.
+const CATEGORY_SEED_POSTS_40 = [
+  ['p_cat_20261231_k2422', 'scorpmemes', "Me confundi de tanta felicidaaaaaadeeee!! Pensei q era no popô! N", 'gh:videos-5000-e/7003808347526876422', '2026-12-31T15:17:00.000Z', true, true],
+  ['p_cat_20261231_k2423', 'scorpmemes', "la aonde a coruja dorme", 'gh:videos-5000-e/7306248833036586245', '2026-12-31T15:16:00.000Z', true, true],
+  ['p_cat_20261231_k2424', 'scorpgames', "38 milhões", 'gh:videos-5000-e/7485555072873614598', '2026-12-31T15:15:00.000Z', true, true],
+  ['p_cat_20261231_k2425', 'scorpbrasil', "Geleinha no sol", 'gh:videos-5000-e/7552182670386597176', '2026-12-31T15:14:00.000Z', true, true],
+  ['p_cat_20261231_k2426', 'scorpculinaria', "Me passa a receita amiga", 'gh:videos-5000-e/7605272186948996360', '2026-12-31T15:13:00.000Z', true, true],
+  ['p_cat_20261231_k2427', 'scorpmemes', "Vou fazer um teste hoje, não é possível HAHAHAHHAHA Deus é muito P", 'gh:videos-5000-e/7617867477724318997', '2026-12-31T15:12:00.000Z', true, true],
+  ['p_cat_20261231_k2428', 'scorpmemes', "o cara tem o produto lendário, faz tudo", 'gh:videos-5000-e/7629804146283138324', '2026-12-31T15:11:00.000Z', true, true],
+  ['p_cat_20261231_k2429', 'scorpmemes', "então tá haha", 'gh:videos-5000-e/7632380223094328597', '2026-12-31T15:10:00.000Z', true, true],
+  ['p_cat_20261231_k2430', 'scorpbrasil', "claramente eu passo despecebido porque tenho O FACE CARD", 'gh:videos-5000-e/7638743172385918228', '2026-12-31T15:09:00.000Z', true, true],
+  ['p_cat_20261231_k2431', 'scorpmemes', "Vocês ignorando TODOS os sinais pq vcs são assim vey?", 'gh:videos-5000-e/7698508669981330695', '2026-12-31T15:08:00.000Z', true, true],
+  ['p_cat_20261231_k2432', 'scorpmemes', "a pobi só sabe fatos históricos", 'gh:videos-5000-e/7702888831158111495', '2026-12-31T15:07:00.000Z', true, true],
+  ['p_cat_20261231_k2433', 'scorpbrasil', "barcelos", 'gh:videos-5000-e/7720230720655904020', '2026-12-31T15:06:00.000Z', true, true],
+  ['p_cat_20261231_k2434', 'scorpculinaria', "Dó de cortar ou cairia de boca no peru? Nota de 0 a 10 pro resultado final!", 'gh:videos-5000-e/7720394592679398676', '2026-12-31T15:05:00.000Z', true, true],
+  ['p_cat_20261231_k2435', 'scorpmusica', "Ana Castela cantando ao vivo", 'gh:videos-5000-e/7722146633735081223', '2026-12-31T15:04:00.000Z', true, true],
+  ['p_cat_20261231_k2436', 'scorpmusica', "Ana Castela no ritmo do hit", 'gh:videos-5000-e/7721488153688902930', '2026-12-31T15:03:00.000Z', true, true],
+  ['p_cat_20261231_k2437', 'scorppodcasts', "COMO VIRAR UM DETETIVE PARTICULAR A detetive Daniele, durante", 'gh:videos-5000-e/7706567093852015880', '2026-12-31T15:02:00.000Z', true, true],
+  ['p_cat_20261231_k2438', 'scorpbrasil', "Novo mês. Novo ciclo chegando. Novo ano se aproximando. Gold and l", 'gh:videos-5000-e/7715110746492816646', '2026-12-31T15:01:00.000Z', true, true],
+  ['p_cat_20261231_k2439', 'scorppodcasts', "Análise da Psique do Eleitorado e Resiliência Eleitoral de Lula No De", 'gh:videos-5000-e/7677660240225062152', '2026-12-31T15:00:00.000Z', true, true],
+  ['p_cat_20261231_k2440', 'scorpbrasil', "Amanhã no YouTube as 18h!", 'gh:videos-5000-e/7703759075984772373', '2026-12-31T14:59:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -4486,6 +4508,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_37', CATEGORY_SEED_POSTS_37],
   ['categorySeed5000_38', CATEGORY_SEED_POSTS_38],
   ['categorySeed5000_39', CATEGORY_SEED_POSTS_39],
+  ['categorySeed5000_40', CATEGORY_SEED_POSTS_40],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -6262,7 +6285,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 98, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 99, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
