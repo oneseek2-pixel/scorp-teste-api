@@ -3140,9 +3140,10 @@ export class ScorpState {
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
     const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
-    const dirtyCatSeed = applyCategorySeedPosts(db) || applyOfficialPost20261231(db); // v45+v46+v48+v49+v50+v51+v52
+    const dirtyCatSeed = applyCategorySeedPosts(db);
+    const dirtyOfficialPost = applyOfficialPost20261231(db); // v45+v46+v48+v49+v50+v51+v52
     this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
-      dirtyOfficials || dirtyInvites || dirtyCatSeed;
+      dirtyOfficials || dirtyInvites || dirtyCatSeed || dirtyOfficialPost;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
     // Rotacao unica (QA 23:23): streamKey vazou no /api/state anonimo
     // antes da v31; invalida qualquer chave existente uma vez.
@@ -4635,7 +4636,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 80, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 81, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
