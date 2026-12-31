@@ -2063,7 +2063,8 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230j', CATEGORY_SEED_POSTS_10],
   ['categorySeed20261230k', CATEGORY_SEED_POSTS_11],
   ['categorySeed20261230l', CATEGORY_SEED_POSTS_12],
-  ['categorySeed20261230m', CATEGORY_SEED_POSTS_13]  ['categorySeed20261231o', CATEGORY_SEED_POSTS_14],
+  ['categorySeed20261230m', CATEGORY_SEED_POSTS_13],
+  ['categorySeed20261231o', CATEGORY_SEED_POSTS_14],
 ];
 export function applyCategorySeedPosts(db,
     batches = CATEGORY_SEED_BATCHES) {
