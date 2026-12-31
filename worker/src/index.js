@@ -5144,6 +5144,45 @@ const CATEGORY_SEED_POSTS_49 = [
   ['p_cat_20261231_k3088', 'scorpesportes', "And still ciryl gane remains the heavyweight king!", 'gh:videos-5000-f/7708274954965486878', '2026-12-31T15:57:00.000Z', true, true],
   ['p_cat_20261231_k3089', 'scorpbrasil', "Qual moeda levar para a Argentina? Aqui te contamos sobre o Cartão", 'gh:videos-5000-f/7320620179409440005', '2026-12-31T15:56:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 36 shortsOnly.
+const CATEGORY_SEED_POSTS_50 = [
+  ['p_cat_20261231_k3090', 'scorpmusica', "Mesmo com o PAPO TORTO, a gente sabe quem tá falando a verdade…", 'gh:videos-5000-f/7592401789517827336', '2026-12-31T17:12:00.000Z', true, true],
+  ['p_cat_20261231_k3091', 'scorpmusica', "O cheiro da chuva no sertão tem um valor que só quem é do interior en", 'gh:videos-5000-f/7647627016149224711', '2026-12-31T17:11:00.000Z', true, true],
+  ['p_cat_20261231_k3092', 'scorpmusica', "Quem quer ser o próximo a dançar com ballet?", 'gh:videos-5000-f/7604255410035395858', '2026-12-31T17:10:00.000Z', true, true],
+  ['p_cat_20261231_k3093', 'scorpmusica', "Obrigada TheTown, foi foda demais! Agora se preparem que já já tem mu", 'gh:videos-5000-f/7278108927034739973', '2026-12-31T17:09:00.000Z', true, true],
+  ['p_cat_20261231_k3094', 'scorpmusica', "Kkkk", 'gh:videos-5000-f/7521077823579213062', '2026-12-31T17:08:00.000Z', true, true],
+  ['p_cat_20261231_k3095', 'scorpmusica', "Vale vale", 'gh:videos-5000-f/7554544729635966220', '2026-12-31T17:07:00.000Z', true, true],
+  ['p_cat_20261231_k3096', 'scorpmusica', "A legenda é por conta de vocês", 'gh:videos-5000-f/7294067656058080517', '2026-12-31T17:06:00.000Z', true, true],
+  ['p_cat_20261231_k3097', 'scorpmusica', "Mais uma da trend do momento Tá lindo demais ver vocês criando e f", 'gh:videos-5000-f/7612293347272609044', '2026-12-31T17:05:00.000Z', true, true],
+  ['p_cat_20261231_k3098', 'scorpmusica', "O “te amo” sempre vence…", 'gh:videos-5000-f/7490677918574660870', '2026-12-31T17:04:00.000Z', true, true],
+  ['p_cat_20261231_k3099', 'scorpmusica', "Saiuuuu! disponível em todas as plataformas", 'gh:videos-5000-f/7707092482680524053', '2026-12-31T17:03:00.000Z', true, true],
+  ['p_cat_20261231_k3100', 'scorpmusica', "Pensei em você o ano inteiro, só não me comportei em fevereiro 𝓟𝓻𝓪", 'gh:videos-5000-f/7571949348775316743', '2026-12-31T17:02:00.000Z', true, true],
+  ['p_cat_20261231_k3101', 'scorpmusica', "Mas n sou a msm de ontem", 'gh:videos-5000-f/7632135938524597524', '2026-12-31T17:01:00.000Z', true, true],
+  ['p_cat_20261231_k3102', 'scorpmusica', "Primeiro show do final de semana é em Balsas/MA", 'gh:videos-5000-f/7650584750410730760', '2026-12-31T17:00:00.000Z', true, true],
+  ['p_cat_20261231_k3103', 'scorpbrasil', "Introducing Artemis III. Four astronauts. Three launches. Two docking", 'gh:videos-5000-f/7667192463605501215', '2026-12-31T16:59:00.000Z', true, true],
+  ['p_cat_20261231_k3104', 'scorpmusica', "Sua Boca Mente Tred no ar", 'gh:videos-5000-f/7559550346767420684', '2026-12-31T16:58:00.000Z', true, true],
+  ['p_cat_20261231_k3105', 'scorpmusica', "Caracaaaa! Será que a curtiu a moda?", 'gh:videos-5000-f/7706226349626756372', '2026-12-31T16:57:00.000Z', true, true],
+  ['p_cat_20261231_k3106', 'scorpmusica', "GAUCHINHA, DELICINHA… ‍ Assista agora “Gauchinha” de DJ Japa Nk", 'gh:videos-5000-f/7617885017607523605', '2026-12-31T16:56:00.000Z', true, true],
+  ['p_cat_20261231_k3107', 'scorpmusica', "Um fds abençoado e cheio de amor pra todos vcs, meus amores Caio", 'gh:videos-5000-f/7599025562996264200', '2026-12-31T16:55:00.000Z', true, true],
+  ['p_cat_20261231_k3108', 'scorpmusica', "Que momento", 'gh:videos-5000-f/7682167958734523668', '2026-12-31T16:54:00.000Z', true, true],
+  ['p_cat_20261231_k3109', 'scorpmusica', "Se depender do da Paulista o flashmob dos carpenters está", 'gh:videos-5000-f/7619392740509666580', '2026-12-31T16:53:00.000Z', true, true],
+  ['p_cat_20261231_k3110', 'scorpmusica', "Se é Eduardo Costa do Velho Testamento, não poderíamos deixar de come", 'gh:videos-5000-f/7639376245360233744', '2026-12-31T16:52:00.000Z', true, true],
+  ['p_cat_20261231_k3111', 'scorpmusica', "Te amo e tchau tem o mesmo tanto de letras pra falar ‍ ‍", 'gh:videos-5000-f/7675728995370994960', '2026-12-31T16:51:00.000Z', true, true],
+  ['p_cat_20261231_k3112', 'scorpmusica', "Mamãe dançando MANIA e se cuidando, minha equipe médica é maravilhosa", 'gh:videos-5000-f/7447584295348178182', '2026-12-31T16:50:00.000Z', true, true],
+  ['p_cat_20261231_k3113', 'scorpmusica', "Respondendo a Em 2027 tem mais e dia 15.DEZ você já pode gar", 'gh:videos-5000-f/7716644786693868818', '2026-12-31T16:49:00.000Z', true, true],
+  ['p_cat_20261231_k3114', 'scorpmusica', "SAIUUU! corre pra ouvir e assistir nosso novo álbum QUINTAL (link", 'gh:videos-5000-f/7166759843200584965', '2026-12-31T16:48:00.000Z', true, true],
+  ['p_cat_20261231_k3115', 'scorpmusica', "Nome proibido", 'gh:videos-5000-f/7576394285591891208', '2026-12-31T16:47:00.000Z', true, true],
+  ['p_cat_20261231_k3116', 'scorpmusica', "Show Festival Navegante, Marisa e Adriana se encontram no palco em Pe", 'gh:videos-5000-f/7476190977653558533', '2026-12-31T16:46:00.000Z', true, true],
+  ['p_cat_20261231_k3117', 'scorpmusica', "A noite no Villa Country foi quente! Quem estava lá?", 'gh:videos-5000-f/7711393545315274005', '2026-12-31T16:45:00.000Z', true, true],
+  ['p_cat_20261231_k3118', 'scorpmusica', "Não é só Halloween que tá chegando… esse feat também!", 'gh:videos-5000-f/7567047578357992725', '2026-12-31T16:44:00.000Z', true, true],
+  ['p_cat_20261231_k3119', 'scorpmusica', "Sei que você pensa em me deixar… e eu não vou impedir, siga sua estre", 'gh:videos-5000-f/7701402831961492743', '2026-12-31T16:43:00.000Z', true, true],
+  ['p_cat_20261231_k3120', 'scorpmusica', "Um palco. Uma câmera. Milhares de vozes. Esse momento de 'Liga Pra", 'gh:videos-5000-f/7663255306209709320', '2026-12-31T16:42:00.000Z', true, true],
+  ['p_cat_20261231_k3121', 'scorpmusica', "Saaaaaiu ‍ Ouça e assista agora “Quem vai ter coragem”, a nova mús", 'gh:videos-5000-f/7481460252391591174', '2026-12-31T16:41:00.000Z', true, true],
+  ['p_cat_20261231_k3122', 'scorpmusica', "Segura que lá vem pedrada!!! Videoclipe de E ELA FALAVA TE AMO! Ch", 'gh:videos-5000-f/7594963404868144405', '2026-12-31T16:40:00.000Z', true, true],
+  ['p_cat_20261231_k3123', 'scorpmusica', "A intenção não era deixar vocês ansiosos, mas… SAVE THE DATE // 19.0", 'gh:videos-5000-f/7618677186396032276', '2026-12-31T16:39:00.000Z', true, true],
+  ['p_cat_20261231_k3124', 'scorpmusica', "Vamo q vamo, Tim Maia!! SEXTOU C/ NOVIDADE!!! Quem aí já curt", 'gh:videos-5000-f/7580508918263188743', '2026-12-31T16:38:00.000Z', true, true],
+  ['p_cat_20261231_k3125', 'scorpmusica', "Hoje! agora! dia 25/10 do farol da barra ao rio vermelho para comemo", 'gh:videos-5000-f/7700774829309365525', '2026-12-31T16:37:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -5194,6 +5233,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_47', CATEGORY_SEED_POSTS_47],
   ['categorySeed5000_48', CATEGORY_SEED_POSTS_48],
   ['categorySeed5000_49', CATEGORY_SEED_POSTS_49],
+  ['categorySeed5000_50', CATEGORY_SEED_POSTS_50],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -6970,7 +7010,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 108, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 109, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
