@@ -2215,7 +2215,9 @@ export class ScorpState {
       // resto e ensureRooms tenta de novo na primeira rota de sala.
       try { await this.ensureRooms(); } catch (e) {
         console.error('salas nao carregaram na subida:', String(e?.message || e)); }
-      if (this.dbDirtyOnLoad) await this.save({ bump: false });
+      // v70: nao salvar db inteiro na subida (CPU/quota 1101 com
+      // seed grande); proxima escrita persiste. Seed reaplica
+      // idempotente se reiniciar antes.
     });
   }
 
@@ -3729,7 +3731,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 70, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 71, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
