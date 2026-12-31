@@ -1,7 +1,7 @@
 // v82: seed virtual (fora do banco), materializa na interacao,
 // state paginado nos Curtos, /api/posts/page shorts/feed.
 // Rodar: node tests/seed-virtual-paginacao.mjs
-import { ScorpState } from '../worker/src/index.js';
+import { ScorpState, seedPostFromTuple } from '../worker/src/index.js';
 let pass=0, fail=0;
 const ok=(n,c,e='')=>{ if(c){pass++;console.log('  ok  '+n);} else {fail++;console.log('FALHA '+n+(e?' — '+e:''));} };
 const officials=['scorpbrasil','scorpmemes','scorpmusica','scorpnoticias','scorpesportes','scorpgames','scorpcinema','scorpculinaria','scorpviagens','scorppodcasts','s','empresas'];
@@ -83,5 +83,7 @@ await api.save();
 const saved=store.get('db');
 ok('db persistido pequeno',JSON.stringify(saved).length<200000,'bytes='+JSON.stringify(saved).length);
 ok('persistError null',api.persistError===null,String(api.persistError));
+const ghPost=seedPostFromTuple(api.db,['p_teste_gh','scorpmemes','titulo','gh:videos-5000-b/123456','2026-12-31T00:00:00.000Z',true,true]);
+ok('gh: expande video+poster',ghPost.media[0].url==='https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-5000-b/123456.mp4' && ghPost.media[0].poster.endsWith('/123456.jpg'),JSON.stringify(ghPost.media));
 console.log(`\n${pass} ok, ${fail} falha`);
 process.exit(fail?1:0);
