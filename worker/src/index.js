@@ -8782,7 +8782,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 127, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length,
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 128, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0),
           ...(url.searchParams.get('dbSizes') ? { dbSizes: Object.fromEntries(
             Object.entries(db).map(([k, v]) => [k, JSON.stringify(v)?.length || 0])),
             stateSizes: Object.fromEntries(Object.entries(db.state || {})
