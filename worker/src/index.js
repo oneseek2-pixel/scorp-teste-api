@@ -8813,7 +8813,11 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 129, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0,
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 130, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0,
+          ...(url.searchParams.get('dbSizes') ? { topUploads: Object.entries(db.uploads||{})
+            .map(([id,u])=>({id,type:u.type,size:u.size,room:!!u.roomId}))
+            .sort((a,b)=>b.size-a.size).slice(0,15),
+            uploadTypes: Object.values(db.uploads||{}).reduce((m,u)=>{const t=(u.type||'').split('/')[0];m[t]=(m[t]||0)+(u.size||0);return m},{}) } : {}),
           ...(url.searchParams.get('dbSizes') ? { dbSizes: Object.fromEntries(
             Object.entries(db).map(([k, v]) => [k, JSON.stringify(v)?.length || 0])),
             stateSizes: Object.fromEntries(Object.entries(db.state || {})
