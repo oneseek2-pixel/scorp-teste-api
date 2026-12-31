@@ -5183,6 +5183,66 @@ const CATEGORY_SEED_POSTS_50 = [
   ['p_cat_20261231_k3124', 'scorpmusica', "Vamo q vamo, Tim Maia!! SEXTOU C/ NOVIDADE!!! Quem aí já curt", 'gh:videos-5000-f/7580508918263188743', '2026-12-31T16:38:00.000Z', true, true],
   ['p_cat_20261231_k3125', 'scorpmusica', "Hoje! agora! dia 25/10 do farol da barra ao rio vermelho para comemo", 'gh:videos-5000-f/7700774829309365525', '2026-12-31T16:37:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 57 shortsOnly.
+const CATEGORY_SEED_POSTS_51 = [
+  ['p_cat_20261231_k3126', 'scorpmusica', "No sigilo", 'gh:videos-5000-f/7027885403898137862', '2026-12-31T17:23:00.000Z', true, true],
+  ['p_cat_20261231_k3127', 'scorpbrasil', "•• parte 11 - PARA assista 'MODO EFETIVO' meu novo especial de co", 'gh:videos-5000-f/7413628923247922453', '2026-12-31T17:22:00.000Z', true, true],
+  ['p_cat_20261231_k3128', 'scorpgames', "Estamos quase lá", 'gh:videos-5000-f/7475560679869631799', '2026-12-31T17:21:00.000Z', true, true],
+  ['p_cat_20261231_k3129', 'scorpviagens', "aquele amigo que é sincero demais", 'gh:videos-5000-f/7478829692838055223', '2026-12-31T17:20:00.000Z', true, true],
+  ['p_cat_20261231_k3130', 'scorpmemes', "Já sabe quando tá pronta", 'gh:videos-5000-f/7589281952776260882', '2026-12-31T17:19:00.000Z', true, true],
+  ['p_cat_20261231_k3131', 'scorpculinaria', "Só o puro suco do Brasil pra fazer uma promoção dessas!", 'gh:videos-5000-f/7593473427055447304', '2026-12-31T17:18:00.000Z', true, true],
+  ['p_cat_20261231_k3132', 'scorpmemes', "porque eles são assim?", 'gh:videos-5000-f/7661008983607577877', '2026-12-31T17:17:00.000Z', true, true],
+  ['p_cat_20261231_k3133', 'scorpcinema', "Duo aranha: um novo filme com a netflix em casa", 'gh:videos-5000-f/7668807886520339733', '2026-12-31T17:16:00.000Z', true, true],
+  ['p_cat_20261231_k3134', 'scorpbrasil', "Me acabo de rir toda vez que vejo esse vídeo kkkk", 'gh:videos-5000-f/7697419911445875989', '2026-12-31T17:15:00.000Z', true, true],
+  ['p_cat_20261231_k3135', 'scorpculinaria', "Pq esse vídeo tem 2 hrs?", 'gh:videos-5000-f/7706185855416765716', '2026-12-31T17:14:00.000Z', true, true],
+  ['p_cat_20261231_k3136', 'scorpbrasil', "KKKKKKKKKKKK Érika", 'gh:videos-5000-f/7710316562166615303', '2026-12-31T17:13:00.000Z', true, true],
+  ['p_cat_20261231_k3137', 'scorpbrasil', "Marca seu amigo q é assim e se não marcar é pq é você", 'gh:videos-5000-f/7724118507843046676', '2026-12-31T17:12:00.000Z', true, true],
+  ['p_cat_20261231_k3138', 'scorpesportes', "Altura é o que não falta por aqui! Antes da estreia na AmeriCup", 'gh:videos-5000-f/7646117835659414785', '2026-12-31T17:11:00.000Z', true, true],
+  ['p_cat_20261231_k3139', 'scorpesportes', "O gooooooooolll do título! bia colares pra cravar a vitória tricolor!", 'gh:videos-5000-f/7714324852487818497', '2026-12-31T17:10:00.000Z', true, true],
+  ['p_cat_20261231_k3140', 'scorpesportes', "Tem recado de Wagner Leonardo pra Nação Tricolor!", 'gh:videos-5000-f/7724354843158039826', '2026-12-31T17:09:00.000Z', true, true],
+  ['p_cat_20261231_k3141', 'scorpesportes', "Avenida Padre Cacique, 891: onde mora a nossa PAIXÃO!", 'gh:videos-5000-f/7694524067440823560', '2026-12-31T17:08:00.000Z', true, true],
+  ['p_cat_20261231_k3142', 'scorpesportes', "Mais um título, mais um Clássico vencido!", 'gh:videos-5000-f/7615246146742619410', '2026-12-31T17:07:00.000Z', true, true],
+  ['p_cat_20261231_k3143', 'scorpesportes', "Emerson Sheik relembrou sua passagem pelo Corinthians e comentou os a", 'gh:videos-5000-f/7724096240148925748', '2026-12-31T17:06:00.000Z', true, true],
+  ['p_cat_20261231_k3144', 'scorpesportes', "O PRATES É UMA LENDA DO UFC! O cara além de ter esse lifestyle e", 'gh:videos-5000-f/7723781599162125574', '2026-12-31T17:05:00.000Z', true, true],
+  ['p_cat_20261231_k3145', 'scorpesportes', "Quando desencanta, só vem pintura", 'gh:videos-5000-f/7694117936872639765', '2026-12-31T17:04:00.000Z', true, true],
+  ['p_cat_20261231_k3146', 'scorpesportes', "No glove touch", 'gh:videos-5000-f/7710726563922251038', '2026-12-31T17:03:00.000Z', true, true],
+  ['p_cat_20261231_k3147', 'scorpesportes', "Dulatov strikes back and drops Chokheli", 'gh:videos-5000-f/7715904855298018574', '2026-12-31T17:02:00.000Z', true, true],
+  ['p_cat_20261231_k3148', 'scorpesportes', "Até o fim. O Fluminense é pra quem acredita. VAMOS VIRAR, NENSE!", 'gh:videos-5000-f/7698888600691199239', '2026-12-31T17:01:00.000Z', true, true],
+  ['p_cat_20261231_k3149', 'scorpesportes', "Absolute cinema esse encontro ‍ tá rolando! vem acompanhar a pre", 'gh:videos-5000-f/7724407144442793217', '2026-12-31T17:00:00.000Z', true, true],
+  ['p_cat_20261231_k3150', 'scorpesportes', "Two trucks, perfect timing", 'gh:videos-5000-f/7719531207481986326', '2026-12-31T16:59:00.000Z', true, true],
+  ['p_cat_20261231_k3151', 'scorpesportes', "Chega logo 21h30", 'gh:videos-5000-f/7699131184818801938', '2026-12-31T16:58:00.000Z', true, true],
+  ['p_cat_20261231_k3152', 'scorpesportes', "DO BRONXS", 'gh:videos-5000-f/7718648044912200991', '2026-12-31T16:57:00.000Z', true, true],
+  ['p_cat_20261231_k3153', 'scorpesportes', "Bom dia para quem venceu no brasileirão!", 'gh:videos-5000-f/7704307671779822900', '2026-12-31T16:56:00.000Z', true, true],
+  ['p_cat_20261231_k3154', 'scorpesportes', "Philippines !! coco giving us a little preview of what’s com", 'gh:videos-5000-f/7701071170862370062', '2026-12-31T16:55:00.000Z', true, true],
+  ['p_cat_20261231_k3155', 'scorpesportes', "Feliz Páscoa a todos os rubro-negros!", 'gh:videos-5000-f/7625353323822058772', '2026-12-31T16:54:00.000Z', true, true],
+  ['p_cat_20261231_k3156', 'scorpesportes', "OS HOLOFOTES SÃO DELES! Kylian Mbappé e Ester Expósito chamaram a", 'gh:videos-5000-f/7724387072227675444', '2026-12-31T16:53:00.000Z', true, true],
+  ['p_cat_20261231_k3157', 'scorpesportes', "No máximo pai", 'gh:videos-5000-f/7694409730160184583', '2026-12-31T16:52:00.000Z', true, true],
+  ['p_cat_20261231_k3158', 'scorpesportes', "Aljo said to give him a break", 'gh:videos-5000-f/7710722450199203086', '2026-12-31T16:51:00.000Z', true, true],
+  ['p_cat_20261231_k3159', 'scorpesportes', "ELE FEZ... O DEYVERSON FEZ DE NOVO! Ele gosta muito dessa gracinha", 'gh:videos-5000-f/7724142774399831302', '2026-12-31T16:50:00.000Z', true, true],
+  ['p_cat_20261231_k3160', 'scorpesportes', "Te amo, Monstro", 'gh:videos-5000-f/7711462098412260615', '2026-12-31T16:49:00.000Z', true, true],
+  ['p_cat_20261231_k3161', 'scorpesportes', "O grito parece até um apito! kkkkkkkk", 'gh:videos-5000-f/7724100398016908552', '2026-12-31T16:48:00.000Z', true, true],
+  ['p_cat_20261231_k3162', 'scorpesportes', "Another level", 'gh:videos-5000-f/7703795449748049182', '2026-12-31T16:47:00.000Z', true, true],
+  ['p_cat_20261231_k3163', 'scorpesportes', "Gloves touched. Here we go!", 'gh:videos-5000-f/7715931261352578334', '2026-12-31T16:46:00.000Z', true, true],
+  ['p_cat_20261231_k3164', 'scorpesportes', "Olhos na semifinal!", 'gh:videos-5000-f/7611966633090862344', '2026-12-31T16:45:00.000Z', true, true],
+  ['p_cat_20261231_k3165', 'scorpesportes', "Perspectives what are your guy’s expectations for this year?", 'gh:videos-5000-f/7339806928219966751', '2026-12-31T16:44:00.000Z', true, true],
+  ['p_cat_20261231_k3166', 'scorpesportes', "FELIZ ANIVERSÁRIO, JOE BRRRR! O quarterback dos Bengals completa", 'gh:videos-5000-f/7717688639483907329', '2026-12-31T16:43:00.000Z', true, true],
+  ['p_cat_20261231_k3167', 'scorpesportes', "Notice e v e r y t h i n g", 'gh:videos-5000-f/7311393472483691818', '2026-12-31T16:42:00.000Z', true, true],
+  ['p_cat_20261231_k3168', 'scorpesportes', "Direto do futebol europeu para a rodada de Natal da NBA. Michael Olis", 'gh:videos-5000-f/7723329701355343111', '2026-12-31T16:41:00.000Z', true, true],
+  ['p_cat_20261231_k3169', 'scorpesportes', "A glimpse into November - Dec so far", 'gh:videos-5000-f/7308806233631362334', '2026-12-31T16:40:00.000Z', true, true],
+  ['p_cat_20261231_k3170', 'scorpesportes', "You know me ‍", 'gh:videos-5000-f/7348573859987148063', '2026-12-31T16:39:00.000Z', true, true],
+  ['p_cat_20261231_k3171', 'scorpesportes', "CALMA, MICKEY! ELES TÊM FAMÍLIA! O Mickey não perdoou e cravou essa", 'gh:videos-5000-f/7723317327806369076', '2026-12-31T16:38:00.000Z', true, true],
+  ['p_cat_20261231_k3172', 'scorpesportes', "HERE WE GO", 'gh:videos-5000-f/7708252228783475981', '2026-12-31T16:37:00.000Z', true, true],
+  ['p_cat_20261231_k3173', 'scorpesportes', "Depois de golear o Redenção por 4 a 1 na estreia do Campeonato Baia", 'gh:videos-5000-f/7718580076731698440', '2026-12-31T16:36:00.000Z', true, true],
+  ['p_cat_20261231_k3174', 'scorpesportes', "Quando o free surf rende ‍", 'gh:videos-5000-f/7303605259845340447', '2026-12-31T16:35:00.000Z', true, true],
+  ['p_cat_20261231_k3175', 'scorpesportes', "Roman Kopylov is applying tons of pressure", 'gh:videos-5000-f/7715935803205111053', '2026-12-31T16:34:00.000Z', true, true],
+  ['p_cat_20261231_k3176', 'scorpesportes', "Surf > exercise > grind > family > relax > repeat make it simple. s", 'gh:videos-5000-f/7299935384539106606', '2026-12-31T16:33:00.000Z', true, true],
+  ['p_cat_20261231_k3177', 'scorpmusica', "Ontem eu sonhei que ela voltava E vinha muito mais que linda À meia", 'gh:videos-5000-f/7257265178834767109', '2026-12-31T16:32:00.000Z', true, true],
+  ['p_cat_20261231_k3178', 'scorpmusica', "Esse é o nosso sonho", 'gh:videos-5000-f/7691862719850368276', '2026-12-31T16:31:00.000Z', true, true],
+  ['p_cat_20261231_k3179', 'scorpmusica', "Ouvir um “eu te amo” é legal, mas receber esse vídeo no direct, não t", 'gh:videos-5000-f/7602005386043870482', '2026-12-31T16:30:00.000Z', true, true],
+  ['p_cat_20261231_k3180', 'scorpmusica', "Dia de Quem também ama essa versão?", 'gh:videos-5000-f/7598285656816717076', '2026-12-31T16:29:00.000Z', true, true],
+  ['p_cat_20261231_k3181', 'scorpmusica', "Silvannosalles Feliz Dia do Cantor", 'gh:videos-5000-f/7077531639554804997', '2026-12-31T16:28:00.000Z', true, true],
+  ['p_cat_20261231_k3182', 'scorpmusica', "Nigth ride in patratu", 'gh:videos-5000-f/6751419393655295234', '2026-12-31T16:27:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -5234,6 +5294,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_48', CATEGORY_SEED_POSTS_48],
   ['categorySeed5000_49', CATEGORY_SEED_POSTS_49],
   ['categorySeed5000_50', CATEGORY_SEED_POSTS_50],
+  ['categorySeed5000_51', CATEGORY_SEED_POSTS_51],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -7010,7 +7071,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 109, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 110, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
