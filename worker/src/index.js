@@ -2844,7 +2844,17 @@ export class ScorpState {
       conversations: (st.conversations || []).filter(c =>
         c && Array.isArray(c.participantIds) &&
         c.participantIds.includes(myId) &&
-        c.declinedForUserId !== myId).map(c => {
+        c.declinedForUserId !== myId &&
+        /* v61 excluir conversa: some p/ quem excluiu; mensagem
+           nova depois da exclusao faz voltar (so as novas). */
+        !((st.deletedConversations || {})[c.id + ':' + myId] &&
+          !(c.messages || []).some(m => m &&
+            Date.parse(m.createdAt || m.at || 0) >
+            Date.parse((st.deletedConversations || {})[c.id + ':' + myId]))))
+        .map(c => {
+        const delAt = (st.deletedConversations || {})[c.id + ':' + myId];
+        if (delAt) c = { ...c, messages: (c.messages || []).filter(m =>
+          m && Date.parse(m.createdAt || m.at || 0) > Date.parse(delAt)) };
         const global = new Set(st.deletedMessageIds || []);
         const tomb = new Set([...global,
           ...(c.deletedMessageIds || [])]);
@@ -3547,7 +3557,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 60, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 61, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v57 (dono 30/12): link limpo scorpx.pages.dev/p/<id>
          colado em qualquer lugar (Telegram/WhatsApp/...) vira
@@ -3893,6 +3903,28 @@ export class ScorpState {
         await this.save();
         return send(200, { ok: true, action: body.action,
           conversationId: conv.id });
+      }
+      if (path === '/api/dm/conversations' && req.method === 'DELETE') {
+        /* v61: excluir conversa inteira p/ si (tres pontinhos da
+           DM/lista). So participante; a outra pessoa mantem a
+           dela. Grava deletedConversations[conv:user]=agora:
+           stateFor esconde ate mensagem nova, que faz voltar so
+           com as novas. Idempotente. */
+        if (!me) return send(401, { error: 'Faça login para excluir a conversa.' });
+        const conversationId = typeof body.conversationId === 'string'
+          ? body.conversationId : '';
+        if (!conversationId)
+          return send(400, { error: 'Informe conversationId.' });
+        const conv = (db.state.conversations || []).find(c =>
+          c && c.id === conversationId);
+        if (!conv || !(conv.participantIds || []).includes(me.id))
+          return send(404, { error: 'Conversa não encontrada.' });
+        db.state.deletedConversations = {
+          ...(db.state.deletedConversations || {}),
+          [conversationId + ':' + me.id]: new Date().toISOString() };
+        await this.save();
+        return send(200, { ok: true, deleted: true, conversationId },
+          { 'X-State-Updated-At': db.updatedAt });
       }
       if (path === '/api/dm/messages' && req.method === 'DELETE') {
         /* v41: apagar mensagem de DM p/ os dois. So o remetente

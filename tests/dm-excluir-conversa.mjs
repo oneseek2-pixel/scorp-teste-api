@@ -1,0 +1,32 @@
+// v61 excluir conversa inteira p/ si: some p/ quem excluiu,
+// outra pessoa mantem, mensagem nova faz voltar so com as novas.
+import { ScorpState } from '../worker/src/index.js';
+let pass=0,fail=0;const ok=(n,c,e='')=>{c?(pass++,console.log('  ok  '+n)):(fail++,console.log('FALHA '+n+' '+e))};
+const store=new Map([['db',{accounts:[],sessions:{},uploads:{},state:{posts:[],users:[],followEdges:{}},updatedAt:new Date().toISOString()}]]);
+const ctx={_init:null,blockConcurrencyWhile(fn){this._init=fn()},storage:{async get(k){return Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,store.get(x)])):store.get(k)},async put(k,v){if(k&&typeof k==='object')for(const[a,b]of Object.entries(k))store.set(a,b);else store.set(k,v)},async delete(k){for(const x of[].concat(k))store.delete(x)}}};
+const api=new ScorpState(ctx,{});await ctx._init;
+const j=async(method,p,body,token)=>{const r=await api.fetch(new Request('http://local'+p,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)}));let data=null;try{data=await r.json()}catch{}return{status:r.status,data}};
+const reg=u=>j('POST','/api/auth/register',{name:u,username:u,email:u+'@exemplo.com',birthDate:'1990-01-01',password:'segredo1'});
+const health=await j('GET','/api/health');ok('health v61',health.data.version===61,JSON.stringify(health.data));
+const a=await reg('ana_exc'),b=await reg('bia_exc'),c=await reg('cida_exc');
+const tokA=a.data.token,tokB=b.data.token,tokC=c.data.token,idA=a.data.user.id,idB=b.data.user.id;
+const conv={id:'conv_exc',participantIds:[idA,idB],createdAt:new Date(Date.now()-3600e3).toISOString(),messages:[{id:'m_old',senderId:idB,text:'oi antigo',createdAt:new Date(Date.now()-1800e3).toISOString()}]};
+await j('POST','/api/sync',{conversations:[conv]},tokB);
+let stA=(await j('GET','/api/state',undefined,tokA)).data;
+ok('conversa visivel antes',(stA.conversations||[]).some(x=>x.id==='conv_exc'));
+let r=await j('DELETE','/api/dm/conversations',{conversationId:'conv_exc'},tokC);
+ok('terceiro nao exclui 404',r.status===404,''+r.status);
+r=await j('DELETE','/api/dm/conversations',{conversationId:'conv_exc'},tokA);
+ok('excluir ok',r.status===200&&r.data.deleted===true,JSON.stringify(r));
+stA=(await j('GET','/api/state',undefined,tokA)).data;
+ok('some p/ quem excluiu',!(stA.conversations||[]).some(x=>x.id==='conv_exc'));
+let stB=(await j('GET','/api/state',undefined,tokB)).data;
+ok('outra pessoa mantem',(stB.conversations||[]).some(x=>x.id==='conv_exc'));
+await new Promise(res=>setTimeout(res,20));
+const conv2={...conv,messages:[...conv.messages,{id:'m_new',senderId:idB,text:'voltei',createdAt:new Date().toISOString()}]};
+await j('POST','/api/sync',{conversations:[conv2]},tokB);
+stA=(await j('GET','/api/state',undefined,tokA)).data;
+const back=(stA.conversations||[]).find(x=>x.id==='conv_exc');
+ok('mensagem nova faz voltar',!!back);
+ok('volta so com mensagens novas',back&&back.messages.length===1&&back.messages[0].id==='m_new',JSON.stringify(back?.messages));
+console.log(`\n${pass} pass, ${fail} fail`);process.exit(fail?1:0);
