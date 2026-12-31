@@ -3002,32 +3002,54 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261231w', CATEGORY_SEED_POSTS_22],
   ['categorySeed20261231x', CATEGORY_SEED_POSTS_23],
 ];
+/* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
+   Antes cada lote entrava em db.state.posts e o banco inteiro
+   era gravado numa chave so do DO (limite de valor ~2MB): com
+   5.000 posts a persistencia quebrava. Agora o seed vive nas
+   tuplas do bundle, entra na leitura (allPosts/stateFor/pagina)
+   e so materializa no banco quando alguem interage (like/view/
+   comentario). Post seed ja interagido fica no banco (overlay).
+   Flags antigas sao apagadas: rollback p/ v81 re-semeia tudo. */
+const SEED_TUPLE_BY_ID = new Map();
+for (const [, list] of CATEGORY_SEED_BATCHES)
+  for (const t of list) if (t && t[0]) SEED_TUPLE_BY_ID.set(t[0], t);
+export function seedPostFromTuple(db, tuple) {
+  if (!tuple) return null;
+  const [id, handle, content, url, createdAt, shortsOnly] = tuple;
+  const author = (db.accounts || []).find(a =>
+    String(a.username || '').toLowerCase() === handle &&
+    a.officialScorp === true);
+  if (!author) return null;
+  const post = { id, authorId: author.id, content,
+    shortsOnly: shortsOnly === true,
+    media: [{ type: 'video', url }], replyPolicy: 'todos',
+    createdAt, likesCount: 0, repostsCount: 0,
+    bookmarksCount: 0, viewsCount: 0, likedByUserIds: [],
+    repostedByUserIds: [], bookmarkedByUserIds: [],
+    viewedByUserIds: [], comments: [] };
+  sanitizeCategoryFields(post, author);
+  return post;
+}
+const seedHasInteraction = (p) => !!p && (
+  ['likedByUserIds','dislikedByUserIds','repostedByUserIds',
+   'bookmarkedByUserIds','viewedByUserIds','viewSessionIds',
+   'comments'].some(f => Array.isArray(p[f]) && p[f].length) ||
+  p.deleted === true || !!p.poll || !!p.quotedPostId ||
+  !!p.originalPostId);
 export function applyCategorySeedPosts(db,
     batches = CATEGORY_SEED_BATCHES) {
   let changed = false;
+  const seedIds = new Set();
   for (const [flag, list] of batches) {
-  if (db[flag]) continue;
-  db.state.posts = db.state.posts || [];
-  const have = new Set(db.state.posts.map(x => x && x.id));
-  for (const [id, handle, content, url, createdAt, shortsOnly]
-       of list) {
-    if (have.has(id)) continue;
-    const author = (db.accounts || []).find(a =>
-      String(a.username || '').toLowerCase() === handle &&
-      a.officialScorp === true);
-    if (!author) continue;
-    const post = { id, authorId: author.id, content,
-      shortsOnly: shortsOnly === true,
-      media: [{ type: 'video', url }], replyPolicy: 'todos',
-      createdAt, likesCount: 0, repostsCount: 0,
-      bookmarksCount: 0, viewsCount: 0, likedByUserIds: [],
-      repostedByUserIds: [], bookmarkedByUserIds: [],
-      viewedByUserIds: [], comments: [] };
-    sanitizeCategoryFields(post, author);
-    db.state.posts.push(post);
+    if (db[flag]) { delete db[flag]; changed = true; }
+    for (const t of list) if (t && t[0]) seedIds.add(t[0]);
   }
-  db[flag] = true; changed = true;
-  }
+  db.state = db.state || {}; db.state.posts = db.state.posts || [];
+  const before = db.state.posts.length;
+  db.state.posts = db.state.posts.filter(p =>
+    !(p && seedIds.has(p.id) && !seedHasInteraction(p)));
+  if (db.state.posts.length !== before) changed = true;
+  if (!db.seedVirtualV82) { db.seedVirtualV82 = true; changed = true; }
   return changed;
 }
 
@@ -3123,6 +3145,81 @@ export class ScorpState {
       // seed grande); proxima escrita persiste. Seed reaplica
       // idempotente se reiniciar antes.
     });
+  }
+
+  seedPosts() {
+    if (this._seedCache) return this._seedCache;
+    const out = [];
+    for (const tuple of SEED_TUPLE_BY_ID.values()) {
+      const post = seedPostFromTuple(this.db, tuple);
+      if (post) out.push(post);
+    }
+    this._seedCache = out;
+    this._seedById = new Map(out.map(p => [p.id, p]));
+    return out;
+  }
+  allPosts() {
+    const dbPosts = this.db.state.posts || [];
+    const have = new Set(dbPosts.map(p => p && p.id));
+    const deleted = new Set(this.db.state.deletedPostIds || []);
+    const virtual = this.seedPosts().filter(p =>
+      !have.has(p.id) && !deleted.has(p.id));
+    return virtual.length ? [...dbPosts, ...virtual] : dbPosts;
+  }
+  findPost(id, materialize = false) {
+    const found = (this.db.state.posts || []).find(p => p && p.id === id);
+    if (found) return found;
+    if ((this.db.state.deletedPostIds || []).includes(id)) return null;
+    this.seedPosts();
+    const tpl = this._seedById.get(id);
+    if (!tpl) return null;
+    if (!materialize) return tpl;
+    const post = { ...tpl, media: tpl.media.map(m => ({ ...m })),
+      likedByUserIds: [], repostedByUserIds: [],
+      bookmarkedByUserIds: [], viewedByUserIds: [], comments: [] };
+    this.db.state.posts.push(post);
+    return post;
+  }
+  postsCount() { return this.allPosts().length; }
+  shortsCount() {
+    return this.allPosts().filter(p => p && p.shortsOnly === true &&
+      !p.replyToId).length;
+  }
+  /* Pagina de posts visiveis (v82): kind=shorts (so Curtos) ou
+     feed (fora dos Curtos). Ordem: com seed, embaralha estavel
+     por pessoa (hash seed+id); sem seed, mais novo primeiro. */
+  postsPage(me, { kind = 'shorts', offset = 0, limit = 100,
+      seed = '' } = {}) {
+    const myId = me ? me.id : '';
+    const viewerDisposable = !!me && isDisposableHandle(me.username);
+    const handleById = new Map((this.db.accounts || []).map(a =>
+      [a.id, a.username]));
+    let list = this.allPosts().filter(x => x && !x.replyToId &&
+      this.canSeePost(x, myId) && this.categoryFeedVisibleTo(x, me) &&
+      (viewerDisposable || x.authorId === myId ||
+       !isDisposableHandle(handleById.get(x.authorId))) &&
+      (kind === 'shorts'
+        ? x.shortsOnly === true &&
+          (x.media || []).some(m => m && m.type === 'video')
+        : x.shortsOnly !== true));
+    if (seed) {
+      const hash = (str) => { let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+        return h >>> 0; };
+      list = list.map(p => [hash(seed + '|' + p.id), p])
+        .sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    } else {
+      list = list.slice().sort((a, b) =>
+        Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
+    }
+    const total = list.length;
+    const off = Math.max(0, Math.min(offset, total));
+    const lim = Math.max(1, Math.min(limit, 500));
+    const page = list.slice(off, off + lim);
+    return { posts: page.map(x => this.postForViewer(x, myId)),
+      total, offset: off, limit: lim,
+      nextOffset: off + page.length < total ? off + page.length : null };
   }
 
   normalizeDb() {
@@ -3835,7 +3932,7 @@ export class ScorpState {
         a.category.localeCompare(b.category));
   }
 
-  stateFor(me) {
+  stateFor(me, opts = {}) {
     const st = this.db.state;
     const myId = me ? me.id : '';
     const mine = (arr, fields) => (arr || []).filter(x =>
@@ -3881,11 +3978,31 @@ export class ScorpState {
     }
     return { ...st,
       followEdges: followEdgesOut,
-      posts: (st.posts || []).filter(x => this.canSeePost(x, myId) &&
+      posts: (() => {
+        const visible = this.allPosts().filter(x => x &&
+          this.canSeePost(x, myId) &&
           this.categoryFeedVisibleTo(x, me) &&
           (viewerDisposable || x.authorId === myId ||
-           !isDisposableHandle(handleById.get(x.authorId))))
-        .map(x => this.postForViewer(x, myId)),
+           !isDisposableHandle(handleById.get(x.authorId))));
+        // v82 paginacao: shortsLimit corta so os Curtos (o feed
+        // inteiro continua); sem o parametro, comportamento antigo.
+        if (opts.shortsLimit == null) {
+          this._lastPostsPage = null;
+          return visible.map(x => this.postForViewer(x, myId));
+        }
+        const page = this.postsPage(me, { kind: 'shorts',
+          offset: opts.shortsOffset || 0,
+          limit: opts.shortsLimit, seed: opts.shortsSeed || '' });
+        this._lastPostsPage = { shortsTotal: page.total,
+          shortsOffset: page.offset, shortsLimit: page.limit,
+          shortsNextOffset: page.nextOffset };
+        const pageIds = new Set(page.posts.map(p => p.id));
+        const feed = visible.filter(x => x.shortsOnly !== true);
+        const shorts = visible.filter(x => pageIds.has(x.id));
+        return [...feed, ...shorts]
+          .map(x => this.postForViewer(x, myId));
+      })(),
+      postsPage: this._lastPostsPage || null,
       communities: (st.communities || []).filter(c => c &&
         (!this.communityIsPrivate(c) ||
          this.communityIsMember(c, myId))),
@@ -4061,6 +4178,19 @@ export class ScorpState {
     for (const c of COLLECTIONS) {
       if (!Array.isArray(body[c])) continue;
       const map = new Map((s[c] || []).map(x => [x.id, x]));
+      if (c === 'posts' && Array.isArray(body[c]))
+        for (const item of body[c]) {
+          if (item && item.id && !map.has(item.id) &&
+              SEED_TUPLE_BY_ID.has(item.id) &&
+              ((Array.isArray(item.comments) && item.comments.some(
+                cm => cm && cm.authorId === myId)) ||
+               ['likedByUserIds','repostedByUserIds',
+                'bookmarkedByUserIds'].some(f =>
+                 Array.isArray(item[f]) && item[f].includes(myId)))) {
+            const mat = this.findPost(item.id, true);
+            if (mat) map.set(item.id, mat);
+          }
+        }
       for (const item of body[c]) {
         if (!item || !item.id) continue;
         const prev = map.get(item.id);
@@ -4109,10 +4239,10 @@ export class ScorpState {
             // comentario com replyToId) anexa o video original.
             this.attachScorpVideoLink(clean, clean.authorId,
               id => map.get(id) ||
-                (s.posts || []).find(x => x && x.id === id));
+                this.findPost(id));
             this.normalizeQuote(clean, clean.authorId,
               id => map.get(id) ||
-                (s.posts || []).find(x => x && x.id === id));
+                this.findPost(id));
             map.set(item.id, clean);
           } else {
             /* v35: autor tambem nao sobrescreve interacao com
@@ -4186,10 +4316,10 @@ export class ScorpState {
                     delete cm.sourceCredit; delete cm.shortsOnly;
                     this.attachScorpVideoLink(cm, myId,
                       id => map.get(id) ||
-                        (s.posts || []).find(x => x && x.id === id));
+                        this.findPost(id));
                     this.normalizeQuote(cm, myId,
                       id => map.get(id) ||
-                        (s.posts || []).find(x => x && x.id === id));
+                        this.findPost(id));
                   }
                   known.set(cm.id, known.get(cm.id) || cm);
                 }
@@ -4375,7 +4505,7 @@ export class ScorpState {
                 if (!m || !m.id) continue;
                 if (f === 'sharedPosts') {
                   const pid = String(m.postId || '');
-                  const target = (s.posts || []).find(x => x && x.id === pid);
+                  const target = this.findPost(pid);
                   if (!target || !this.canSeePost(target, myId)) continue;
                 }
                 const old = known.get(m.id);
@@ -4449,9 +4579,9 @@ export class ScorpState {
           // referencia (publicar depois nao reprocessa).
           if (c === 'scheduledPosts' && !prev) {
             this.attachScorpVideoLink(merged, myId,
-              id => (s.posts || []).find(x => x && x.id === id));
+              id => this.findPost(id));
             this.normalizeQuote(merged, myId,
-              id => (s.posts || []).find(x => x && x.id === id));
+              id => this.findPost(id));
           }
           map.set(item.id, merged);
           continue;
@@ -4636,7 +4766,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 81, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 82, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
@@ -4654,7 +4784,7 @@ export class ScorpState {
         const sessKey = me ? null : 's:' + (await sha256Hex(sess)).slice(0, 32);
         const views = {}; let changed = false;
         for (const id of ids) {
-          const post = (db.state.posts || []).find(x => x && x.id === id);
+          const post = this.findPost(id, true);
           if (!post || post.deleted ||
               (db.state.deletedPostIds || []).includes(id) ||
               !this.canSeePost(post, me ? me.id : '')) continue;
@@ -4693,8 +4823,7 @@ export class ScorpState {
       if (sharePost && req.method === 'GET') {
         if (this.rateLimited('share:' + clientIp(req), 240, 60 * 1000))
           return send(429, { ok: false, error: 'Muitos pedidos seguidos.' });
-        const post = (db.state.posts || []).find(x =>
-          x && x.id === sharePost[1]);
+        const post = this.findPost(sharePost[1]);
         const author = post && (db.accounts || []).find(a =>
           a.id === post.authorId);
         if (!post || post.deleted ||
@@ -5014,7 +5143,14 @@ export class ScorpState {
         if ((since && since === db.updatedAt) || inm === db.updatedAt)
           return send(304, null, stateHeaders);
         for (const a of db.accounts) this.syncUserIntoState(a);
-        return send(200, this.stateFor(me), stateHeaders);
+        const sl = url.searchParams.get('shortsLimit');
+        return send(200, this.stateFor(me, sl == null ? {} : {
+          shortsLimit: Math.max(1, Math.min(500,
+            Math.floor(Number(sl)) || 300)),
+          shortsOffset: Math.max(0,
+            Math.floor(Number(url.searchParams.get('shortsOffset'))) || 0),
+          shortsSeed: String(url.searchParams.get('shortsSeed') || '')
+            .slice(0, 120) }), stateHeaders);
       }
       if (path === '/api/state' && req.method === 'PUT') {
         if (!me) return send(401, { error: 'Faça login para sincronizar.' });
@@ -5124,9 +5260,10 @@ export class ScorpState {
       if (path === '/api/posts' && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para postar no teste.' });
         this.mergeSync({ posts: Array.isArray(body.posts) ? body.posts : [] }, me); await this.extractDataMedia(); await this.save();
+        const sentIds = new Set((Array.isArray(body.posts)
+          ? body.posts : []).map(x => x && x.id));
         return send(200, { ok: true, posts: (db.state.posts || [])
-          .filter(x => this.canSeePost(x, me.id) &&
-            this.categoryFeedVisibleTo(x, me))
+          .filter(x => sentIds.has(x.id))
           .map(x => this.postForViewer(x, me.id)) },
           { 'X-State-Updated-At': db.updatedAt });
       }
@@ -5290,6 +5427,18 @@ export class ScorpState {
          autoritativo. {kind, active:boolean} fixa a propria
          entrada; repetir a mesma chamada nao desfaz (toggle
          cego + retry era caminho p/ o coracao oscilar). */
+      if (path === '/api/posts/page' && req.method === 'GET') {
+        const kind = url.searchParams.get('kind') === 'feed'
+          ? 'feed' : 'shorts';
+        return send(200, { ok: true, kind, ...this.postsPage(me, {
+          kind,
+          offset: Math.max(0, Math.floor(Number(
+            url.searchParams.get('offset'))) || 0),
+          limit: Math.max(1, Math.min(500, Math.floor(Number(
+            url.searchParams.get('limit'))) || 100)),
+          seed: String(url.searchParams.get('seed') || '').slice(0, 120),
+        }) });
+      }
       const interact = /^\/api\/posts\/(.+)\/interact$/.exec(path);
       if (interact && req.method === 'POST') {
         if (!me) return send(401, { error: 'Faça login para interagir.' });
@@ -5300,8 +5449,7 @@ export class ScorpState {
         const spec = KINDS[String(body.kind || '')];
         if (!spec || typeof body.active !== 'boolean')
           return send(400, { error: 'Informe kind (like/dislike/repost/bookmark) e active (true/false).' });
-        const post = (db.state.posts || []).find(x =>
-          x.id === decodeURIComponent(interact[1]));
+        const post = this.findPost(decodeURIComponent(interact[1]), true);
         if (!post || !this.canSeePost(post, me.id))
           return send(404, { error: 'Post não encontrado.' });
         const [field, count] = spec;
@@ -5323,7 +5471,7 @@ export class ScorpState {
       }
       const postId = /^\/api\/posts\/(.+)$/.exec(path);
       if (postId && req.method === 'GET') {
-        const p = db.state.posts.find(x => x.id === decodeURIComponent(postId[1]));
+        const p = this.findPost(decodeURIComponent(postId[1]));
         return (p && this.canSeePost(p, me ? me.id : ''))
           ? send(200, { post: this.postForViewer(p, me ? me.id : '') })
           : send(404, { error: 'Post não encontrado.' });
@@ -5911,8 +6059,7 @@ export class ScorpState {
         const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') || 5)));
         return send(200, { ok: true, mode: url.searchParams.get('mode') || 'chronological',
           // v44: sai pelo postForViewer (categoria normalizada).
-          posts: db.state.posts.slice(0, limit)
-            .map(x => this.postForViewer(x, me ? me.id : '')) });
+          posts: this.postsPage(me, { kind: 'feed', limit }).posts });
       }
       if (path === '/api/call/signal') {
         // Reuniao = videochamada dentro da conversa (WebRTC).
