@@ -6761,6 +6761,35 @@ const CATEGORY_SEED_POSTS_64 = [
   ['p_cat_20261231_k4660', 'scorppodcasts', "não teve muito o que inventar não… ‍↔", 'gh:videos-5000-j/7718464245293239573', '2026-12-31T20:01:00.000Z', true, true],
   ['p_cat_20261231_k4661', 'scorpmusica', "Lancei o desafio do TRAVA-LÍNGUA do LÁ ELE em 2x na RESENHA DOS AMIGO", 'gh:videos-5000-j/7720406114730298632', '2026-12-31T20:00:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 26 shortsOnly.
+const CATEGORY_SEED_POSTS_65 = [
+  ['p_cat_20261231_k4662', 'scorpmemes', "Sua mente é seu abrigo 17/09", 'gh:videos-5000-j/7004493307762003205', '2026-12-31T20:16:00.000Z', true, true],
+  ['p_cat_20261231_k4663', 'scorpbrasil', "KRAI Q BRIZA PARSA", 'gh:videos-5000-j/7100609117521251589', '2026-12-31T20:15:00.000Z', true, true],
+  ['p_cat_20261231_k4664', 'scorpviagens', "pov: seu melhor amigo", 'gh:videos-5000-j/7482893145592646967', '2026-12-31T20:14:00.000Z', true, true],
+  ['p_cat_20261231_k4665', 'scorpmemes', "Primeira festa ゚", 'gh:videos-5000-j/7505472475162021125', '2026-12-31T20:13:00.000Z', true, true],
+  ['p_cat_20261231_k4666', 'scorpmemes', "A cara da ana", 'gh:videos-5000-j/7543814168546184454', '2026-12-31T20:12:00.000Z', true, true],
+  ['p_cat_20261231_k4667', 'scorpculinaria', "A Mada desabafando coitada", 'gh:videos-5000-j/7566063618899463445', '2026-12-31T20:11:00.000Z', true, true],
+  ['p_cat_20261231_k4668', 'scorpbrasil', "aaaaa que raivaaaa", 'gh:videos-5000-j/7638681222289411349', '2026-12-31T20:10:00.000Z', true, true],
+  ['p_cat_20261231_k4669', 'scorpgames', "E se colocar uma câmera no escorpião?", 'gh:videos-5000-j/7647663270660230417', '2026-12-31T20:09:00.000Z', true, true],
+  ['p_cat_20261231_k4670', 'scorpbrasil', "passarinho gente mal", 'gh:videos-5000-j/7668346990652034325', '2026-12-31T20:08:00.000Z', true, true],
+  ['p_cat_20261231_k4671', 'scorpmusica', "Quando você teve um dia difícil mas só sabe tocar uma música no violã", 'gh:videos-5000-j/7672911543952084244', '2026-12-31T20:07:00.000Z', true, true],
+  ['p_cat_20261231_k4672', 'scorpculinaria', "Qual é bolo?", 'gh:videos-5000-j/7687259920130936085', '2026-12-31T20:06:00.000Z', true, true],
+  ['p_cat_20261231_k4673', 'scorpmemes', "Que susto kkkkkk", 'gh:videos-5000-j/7690748891255311637', '2026-12-31T20:05:00.000Z', true, true],
+  ['p_cat_20261231_k4674', 'scorpesportes', "50 dias sem açúcar", 'gh:videos-5000-j/7719334375342558472', '2026-12-31T20:04:00.000Z', true, true],
+  ['p_cat_20261231_k4675', 'scorppodcasts', "A Déia contou, em entrevista para o jornal O Tempo, sobre a Construpô", 'gh:videos-5000-j/7678367110464081170', '2026-12-31T20:03:00.000Z', true, true],
+  ['p_cat_20261231_k4676', 'scorpesportes', "Back to front in a flash United", 'gh:videos-5000-j/7725251818317434145', '2026-12-31T20:02:00.000Z', true, true],
+  ['p_cat_20261231_k4677', 'scorpmemes', "Alguém quer um pedaço?!", 'gh:videos-5000-j/7709687513589255432', '2026-12-31T20:01:00.000Z', true, true],
+  ['p_cat_20261231_k4678', 'scorpmusica', "SAIU! Já está disponível o videoclipe de “Até Quando”, minha nova m", 'gh:videos-5000-j/7689493773646187783', '2026-12-31T20:00:00.000Z', true, true],
+  ['p_cat_20261231_k4679', 'scorpbrasil', "Uma diva reconhece outra, né? cantou demais", 'gh:videos-5000-j/7717535307809164565', '2026-12-31T19:59:00.000Z', true, true],
+  ['p_cat_20261231_k4680', 'scorpesportes', "𝗗𝗜𝗢𝗠𝗔𝗡𝗗𝗘", 'gh:videos-5000-j/7722847429413866754', '2026-12-31T19:58:00.000Z', true, true],
+  ['p_cat_20261231_k4681', 'scorpnoticias', "Alonzo Lunsford Jr., who was shot seven times in the 2009 Fort Hood a", 'gh:videos-5000-j/7715960439141715214', '2026-12-31T19:57:00.000Z', true, true],
+  ['p_cat_20261231_k4682', 'scorpmemes', "Tony necessário!", 'gh:videos-5000-j/7559340281460444427', '2026-12-31T19:56:00.000Z', true, true],
+  ['p_cat_20261231_k4683', 'scorpmusica', "ISSO AQUI É MINHA TERAPIA, TÁ? Lançamoooos, family! “Minha terapia” e", 'gh:videos-5000-j/7715204012005395713', '2026-12-31T19:55:00.000Z', true, true],
+  ['p_cat_20261231_k4684', 'scorppodcasts', "A crueldade em escolher uma profissão aos 17 anos. Prof. Engenheiro d", 'gh:videos-5000-j/7717804967741902088', '2026-12-31T19:54:00.000Z', true, true],
+  ['p_cat_20261231_k4685', 'scorpnoticias', "Os presidentes da China, dos Estados Unidos e da Rússia trocaram seus", 'gh:videos-5000-j/7709497691503447348', '2026-12-31T19:53:00.000Z', true, true],
+  ['p_cat_20261231_k4686', 'scorpmemes', "Tá santa hoje, Ilana?", 'gh:videos-5000-j/7588560999121308946', '2026-12-31T19:52:00.000Z', true, true],
+  ['p_cat_20261231_k4687', 'scorpmusica', "Amar também é aceitar o outro do jeito que ele é e deixar que ele ame", 'gh:videos-5000-j/7678468683919904018', '2026-12-31T19:51:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -6826,6 +6855,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_62', CATEGORY_SEED_POSTS_62],
   ['categorySeed5000_63', CATEGORY_SEED_POSTS_63],
   ['categorySeed5000_64', CATEGORY_SEED_POSTS_64],
+  ['categorySeed5000_65', CATEGORY_SEED_POSTS_65],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -8602,7 +8632,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 123, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 124, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
