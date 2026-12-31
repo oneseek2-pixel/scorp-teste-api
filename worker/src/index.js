@@ -4547,6 +4547,28 @@ const CATEGORY_SEED_POSTS_42 = [
   ['p_cat_20261231_k2512', 'scorpbrasil', "O que são aqueles espasmos quando estamos indo dormir?", 'gh:videos-5000-e/7636048156043545874', '2026-12-31T15:18:00.000Z', true, true],
   ['p_cat_20261231_k2513', 'scorpbrasil', "Every other toy never stood a chance Bruce is notorious for destro", 'gh:videos-5000-e/7680988341873020190', '2026-12-31T15:17:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 19 shortsOnly.
+const CATEGORY_SEED_POSTS_43 = [
+  ['p_cat_20261231_k2514', 'scorpmusica', "𝕲𝖚𝖆𝖗𝖉𝖎𝖆̃ ᴏ ᴄᴏɴᴛᴏ ᴅᴀ ɢᴀ́ʀɢᴜʟᴀ para o Halloween da Sephora 𝙴𝚗𝚝𝚛𝚎 𝚜𝚘𝚖", 'gh:videos-5000-e/7697283477082885397', '2026-12-31T15:49:00.000Z', true],
+  ['p_cat_20261231_k2515', 'scorpmusica', "Chefin arrasando no palco", 'gh:videos-5000-e/7724399942751522066', '2026-12-31T15:48:00.000Z', true, true],
+  ['p_cat_20261231_k2516', 'scorppodcasts', "Nathanzinho", 'gh:videos-5000-e/7688439704118775060', '2026-12-31T15:47:00.000Z', true, true],
+  ['p_cat_20261231_k2517', 'scorpbrasil', "Eu indo assistir aos 2 episódios de HARRY POTTER E A PEDRA FILOSOFAL", 'gh:videos-5000-e/7723392032303107349', '2026-12-31T15:46:00.000Z', true, true],
+  ['p_cat_20261231_k2518', 'scorpmusica', "Filipe Ret no momento 2", 'gh:videos-5000-e/7718779067775847701', '2026-12-31T15:45:00.000Z', true, true],
+  ['p_cat_20261231_k2519', 'scorpbrasil', "Essa arrepia e não sai da cabeça! The Sir!", 'gh:videos-5000-e/7666909210340314388', '2026-12-31T15:44:00.000Z', true, true],
+  ['p_cat_20261231_k2520', 'scorpbrasil', "Vanessa Lopes na dancinha que tá bombando", 'gh:videos-5000-e/7725163952761490695', '2026-12-31T15:43:00.000Z', true, true],
+  ['p_cat_20261231_k2521', 'scorpmemes', "Mãe é mãe!!!", 'gh:videos-5000-e/7524807774644079928', '2026-12-31T15:42:00.000Z', true, true],
+  ['p_cat_20261231_k2522', 'scorpbrasil', "Ela é o momento! Antes de entrar na Avenida pela mostrou como se faz a do hit 'Zona de", 'gh:videos-5000-e/7202598456370744581', '2026-12-31T15:41:00.000Z', true, true],
+  ['p_cat_20261231_k2523', 'scorpbrasil', "Nem a chuva segura o samba no pé! Com vocês: Paolla Oliveira ( no minidesfile da", 'gh:videos-5000-e/7713735366783552789', '2026-12-31T15:40:00.000Z', true, true],
+  ['p_cat_20261231_k2524', 'scorpbrasil', "Os golfinhos que usam estratégia de caça inusitada", 'gh:videos-5000-e/7709553038100368648', '2026-12-31T15:39:00.000Z', true, true],
+  ['p_cat_20261231_k2525', 'scorpbrasil', "New space robots loading… Meet MoonFall. These four propulsive", 'gh:videos-5000-e/7666064025666538766', '2026-12-31T15:38:00.000Z', true, true],
+  ['p_cat_20261231_k2526', 'scorpbrasil', "Eles amam aquele banhozinho Conheça o banho e tosa da Mundo Pet", 'gh:videos-5000-e/7201206801164012806', '2026-12-31T15:37:00.000Z', true, true],
+  ['p_cat_20261231_k2527', 'scorpbrasil', "These pups had their dreams come true and made it to this year's", 'gh:videos-5000-e/7461033810084367647', '2026-12-31T15:36:00.000Z', true, true],
+  ['p_cat_20261231_k2528', 'scorpbrasil', "Isso é Rio Quente Resorts!", 'gh:videos-5000-e/7639581264852323605', '2026-12-31T15:35:00.000Z', true, true],
+  ['p_cat_20261231_k2529', 'scorpbrasil', "Witness the rise of a king. is now streaming on", 'gh:videos-5000-e/7676116730606882062', '2026-12-31T15:34:00.000Z', true, true],
+  ['p_cat_20261231_k2530', 'scorpbrasil', "Todos esses dogs vieram me visitar!! Cada um mais fofo que o outro", 'gh:videos-5000-e/7565143409598401803', '2026-12-31T15:33:00.000Z', true, true],
+  ['p_cat_20261231_k2531', 'scorpbrasil', "Banoff na frigideira é aquela sobremesa prática que surpreende no sab", 'gh:videos-5000-e/7597156895195024660', '2026-12-31T15:32:00.000Z', true, true],
+  ['p_cat_20261231_k2532', 'scorpbrasil', "LINHA CHILENA corta QUALQUER COISA? As linhas cortantes, feitas com c", 'gh:videos-5000-e/7460988523970186502', '2026-12-31T15:31:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -4590,6 +4612,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_40', CATEGORY_SEED_POSTS_40],
   ['categorySeed5000_41', CATEGORY_SEED_POSTS_41],
   ['categorySeed5000_42', CATEGORY_SEED_POSTS_42],
+  ['categorySeed5000_43', CATEGORY_SEED_POSTS_43],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -6366,7 +6389,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 101, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 102, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
