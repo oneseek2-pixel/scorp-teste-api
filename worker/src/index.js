@@ -2050,6 +2050,59 @@ const CATEGORY_SEED_POSTS_14 = [
   ['p_cat_20261231_k0099', 'scorpmemes', "Marshmallow crocante", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ef2b9c7ad4406e2c34ea', '2026-12-31T07:05:00.000Z', true],
   ['p_cat_20261231_k0100', 'scorpmemes', "Os mortos-vivos no Halloween do circo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/620cf8686e0b19b62f54', '2026-12-31T07:04:00.000Z', true],
 ];
+// v64+ lote 1000/5000 (31/12): 50 shortsOnly 480p.
+const CATEGORY_SEED_POSTS_15 = [
+  ['p_cat_20261231_k0101', 'scorpmemes', "Bica não dá paz nem na hora das necessidades", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/a5a2838a367457514462', '2026-12-31T09:13:00.000Z', true],
+  ['p_cat_20261231_k0102', 'scorpmemes', "Uma mistura de amor e perrengue", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c843e497e67627cb750e', '2026-12-31T09:12:00.000Z', true],
+  ['p_cat_20261231_k0103', 'scorpbrasil', "Toda ligação eu fico assim", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/36569f8bab714ca06a6d', '2026-12-31T09:11:00.000Z', true],
+  ['p_cat_20261231_k0104', 'scorpmemes', "E ainda querem namorar", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e1e19412b77cc6b581bc', '2026-12-31T09:10:00.000Z', true],
+  ['p_cat_20261231_k0105', 'scorpmemes', "A escuridão chegou", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/3afb4aa560d3a0f7278a', '2026-12-31T09:09:00.000Z', true],
+  ['p_cat_20261231_k0106', 'scorpmemes', "Vocês usando IA não têm limites", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/bc39abeccefdfb3c0ab1', '2026-12-31T09:08:00.000Z', true],
+  ['p_cat_20261231_k0107', 'scorpmemes', "Divulgando a música nova", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ee055526d5d83f28be98', '2026-12-31T09:07:00.000Z', true],
+  ['p_cat_20261231_k0108', 'scorpmemes', "Eu tentando dar conselhos motivacionais", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e82255917eabab04cf6e', '2026-12-31T09:06:00.000Z', true],
+  ['p_cat_20261231_k0109', 'scorpmemes', "Ele não aguentou e caiu na risada", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ca6b5795f127768993fd', '2026-12-31T09:05:00.000Z', true],
+  ['p_cat_20261231_k0110', 'scorpmemes', "Desse jeito", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/18bd5001e13e07ed96f2', '2026-12-31T09:04:00.000Z', true],
+  ['p_cat_20261231_k0111', 'scorpmemes', "Meu marido tem 16 empregos", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/9485e2af0b9d0ce65c13', '2026-12-31T09:03:00.000Z', true],
+  ['p_cat_20261231_k0112', 'scorpbrasil', "Aceitas?", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/5e7a9b542d4e020202df', '2026-12-31T09:02:00.000Z', true],
+  ['p_cat_20261231_k0113', 'scorpmemes', "Já andou de motinha elétrica?", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/dedbf67166707d86e468', '2026-12-31T09:01:00.000Z', true],
+  ['p_cat_20261231_k0114', 'scorpmemes', "Fazer o que, né?", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e64432d6aadb09239b57', '2026-12-31T09:00:00.000Z', true],
+  ['p_cat_20261231_k0115', 'scorpmemes', "Não é possível que só a minha mãe seja assim", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/050c9cbde56f7de18636', '2026-12-31T08:59:00.000Z', true],
+  ['p_cat_20261231_k0116', 'scorpmemes', "Era só uma desculpa pra ela ir lá em casa", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4db89c3a29143c751c17', '2026-12-31T08:58:00.000Z', true],
+  ['p_cat_20261231_k0117', 'scorpmemes', "Homem-Aranha, um novo dia", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/785552b6d220f5d307aa', '2026-12-31T08:57:00.000Z', true],
+  ['p_cat_20261231_k0118', 'scorpmemes', "O Duo cantando Dingo Bell de novo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/fb54d20b75486f62bda8', '2026-12-31T08:56:00.000Z', true],
+  ['p_cat_20261231_k0119', 'scorpmemes', "Nós amamos", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0e9fa9e196247b316028', '2026-12-31T08:55:00.000Z', true],
+  ['p_cat_20261231_k0120', 'scorpmemes', "Dança do vaqueiro", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/399e40934df1bfcff981', '2026-12-31T08:54:00.000Z', true],
+  ['p_cat_20261231_k0121', 'scorpmemes', "Eu torci, você torceu, nós torcemos", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8ba7a8ca0d6f95251307', '2026-12-31T08:53:00.000Z', true],
+  ['p_cat_20261231_k0122', 'scorpbrasil', "O vizinho sendo um querido", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/b234a0b66b9b30034db9', '2026-12-31T08:52:00.000Z', true],
+  ['p_cat_20261231_k0123', 'scorpmemes', "Minha mãe é igual ao homem do meme", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e729d6f489cb3c0fe46c', '2026-12-31T08:51:00.000Z', true],
+  ['p_cat_20261231_k0124', 'scorpmemes', "Só o meu que veio assim?", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/9d02286b0ef17c6b6ff2', '2026-12-31T08:50:00.000Z', true],
+  ['p_cat_20261231_k0125', 'scorpmemes', "Termina a piada, Bárbara", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8e1982445d0eab024c4f', '2026-12-31T08:49:00.000Z', true],
+  ['p_cat_20261231_k0126', 'scorpmemes', "O Avatar", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/5ccd7587b6cb94158a66', '2026-12-31T08:48:00.000Z', true],
+  ['p_cat_20261231_k0127', 'scorpmemes', "Você é o advogado do seu amigo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/df3f07ef4d63c8a2f350', '2026-12-31T08:47:00.000Z', true],
+  ['p_cat_20261231_k0128', 'scorpmemes', "E nem é meme", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/f7698589a2bf986edac4', '2026-12-31T08:46:00.000Z', true],
+  ['p_cat_20261231_k0129', 'scorpmemes', "Elgato el erro", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/b4533355d500b5de2e41', '2026-12-31T08:45:00.000Z', true],
+  ['p_cat_20261231_k0130', 'scorpmemes', "Momento viral do El Gato com a IA", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/aaa3eaabed2563e5d340', '2026-12-31T08:44:00.000Z', true],
+  ['p_cat_20261231_k0131', 'scorpmemes', "Quem é marechal ? Perto da lenda", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8b78885277649fe62296', '2026-12-31T08:43:00.000Z', true],
+  ['p_cat_20261231_k0132', 'scorpmemes', "Reação hilária do El Gato ao vivo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/946f2db6a0e71f540c4f', '2026-12-31T08:42:00.000Z', true],
+  ['p_cat_20261231_k0133', 'scorpmemes', "El Gato reage e viraliza na live parte 2", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/6182976ff3508684ff47', '2026-12-31T08:41:00.000Z', true],
+  ['p_cat_20261231_k0134', 'scorpmemes', "Momento viral do El Gato com a IA parte 2", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/5e4a9094c698d67b0604', '2026-12-31T08:40:00.000Z', true],
+  ['p_cat_20261231_k0135', 'scorpbrasil', "Após 1 ano sem cantar 'Minha Cura', MC Cabelinho cantou no Rock In Ri", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/bf58b8c4434236058b6c', '2026-12-31T08:39:00.000Z', true],
+  ['p_cat_20261231_k0136', 'scorpbrasil', "Ocupando o horário que era de Eliana no SBT, Celso Portiolli refaz ví", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/84e4877f7fc1246037b0', '2026-12-31T08:38:00.000Z', true],
+  ['p_cat_20261231_k0137', 'scorpbrasil', "Nego do Borel levando um tapa na cara do filho do Otávio Mesquita", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e61ae0ef1b3f276fe99d', '2026-12-31T08:37:00.000Z', true],
+  ['p_cat_20261231_k0138', 'scorpbrasil', "Eu consegui, Brasiiiil!", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/d277ce9ccd1d5f9fd586', '2026-12-31T08:36:00.000Z', true],
+  ['p_cat_20261231_k0139', 'scorpbrasil', "Lucas Guimarães apareceu chorando nos stories e revelou que seu progr", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7709893105813720338.mp4', '2026-12-31T08:35:00.000Z', true],
+  ['p_cat_20261231_k0140', 'scorpbrasil', "A jornada de “Duna” está chegando ao fim!", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7717400295994690834.mp4', '2026-12-31T08:34:00.000Z', true],
+  ['p_cat_20261231_k0141', 'scorpbrasil', "Tá pegando fogo, bicho!", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7712526608787131655.mp4', '2026-12-31T08:33:00.000Z', true],
+  ['p_cat_20261231_k0142', 'scorpbrasil', "Aquele-Que-Não-Deve-Ser-Nomeado acabou de ser citado!", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7716989817917066514.mp4', '2026-12-31T08:32:00.000Z', true],
+  ['p_cat_20261231_k0143', 'scorpbrasil', "A maior de todas! ‍ colocou todo mundo no clima natal", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7709323679309663509.mp4', '2026-12-31T08:31:00.000Z', true],
+  ['p_cat_20261231_k0144', 'scorpesportes', "Renault kwid x fiat uno mille no arrancadão!", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7717687319645506836.mp4', '2026-12-31T08:30:00.000Z', true],
+  ['p_cat_20261231_k0145', 'scorpesportes', "Honda civic si x volkswagen golf gti mk4 no duelo dos 1000 metros do", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7717686477328583956.mp4', '2026-12-31T08:29:00.000Z', true],
+  ['p_cat_20261231_k0146', 'scorpesportes', "Mg cyberster x porsche 718 spyder 2021: quem vence no 0 a 400 metros?", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7720767275992632594.mp4', '2026-12-31T08:28:00.000Z', true],
+  ['p_cat_20261231_k0147', 'scorpesportes', "Carro elétrico não tem graça?", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7720693180772994305.mp4', '2026-12-31T08:27:00.000Z', true],
+  ['p_cat_20261231_k0148', 'scorpesportes', "JÁ ANOTA AÍ! Escolha qual desses presentes seria uma boa pedid", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7721753405596814599.mp4', '2026-12-31T08:26:00.000Z', true],
+  ['p_cat_20261231_k0149', 'scorpesportes', "Está no ar: testamos o suv compacto mais potente do mercado!", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7719990821998677269.mp4', '2026-12-31T08:25:00.000Z', true],
+  ['p_cat_20261231_k0150', 'scorpesportes', "0 a 100 km/h, 0 a 400 metros e 0 a 1000 metros com o novo porsche pan", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7717684828681833748.mp4', '2026-12-31T08:24:00.000Z', true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -2065,6 +2118,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230l', CATEGORY_SEED_POSTS_12],
   ['categorySeed20261230m', CATEGORY_SEED_POSTS_13],
   ['categorySeed20261231o', CATEGORY_SEED_POSTS_14],
+  ['categorySeed20261231p', CATEGORY_SEED_POSTS_15],
 ];
 export function applyCategorySeedPosts(db,
     batches = CATEGORY_SEED_BATCHES) {
@@ -3673,7 +3727,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 68, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 69, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
