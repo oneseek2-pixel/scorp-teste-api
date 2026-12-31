@@ -4415,6 +4415,37 @@ const CATEGORY_SEED_POSTS_38 = [
   ['p_cat_20261231_k2392', 'scorpesportes', "Fizemos de novo. : / EC Vitória", 'gh:videos-5000-e/7671143480160308498', '2026-12-31T12:21:00.000Z', true, true],
   ['p_cat_20261231_k2393', 'scorpesportes', "The local hero has arrived!", 'gh:videos-5000-e/7703322009467407646', '2026-12-31T12:20:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 28 shortsOnly.
+const CATEGORY_SEED_POSTS_39 = [
+  ['p_cat_20261231_k2394', 'scorpmusica', "Pacaraca", 'gh:videos-5000-e/6690881753193647366', '2026-12-31T15:06:00.000Z', true, true],
+  ['p_cat_20261231_k2395', 'scorpbrasil', "é o meu jeitinho amor", 'gh:videos-5000-e/7462490720851463430', '2026-12-31T15:05:00.000Z', true, true],
+  ['p_cat_20261231_k2396', 'scorpculinaria', "Se a sua Air Fryer tá daquele jeito, relaxa ! A espuma milagrosa de", 'gh:videos-5000-e/7483675400372014391', '2026-12-31T15:04:00.000Z', true, true],
+  ['p_cat_20261231_k2397', 'scorpviagens', "a lógica da minha mãe", 'gh:videos-5000-e/7491818816616353030', '2026-12-31T15:03:00.000Z', true, true],
+  ['p_cat_20261231_k2398', 'scorpcinema', "Mãeeee, olha eu com o ! Fui convidado pra divulgar o novo filme que estreia dia 02 de", 'gh:videos-5000-e/7521897422604242183', '2026-12-31T15:02:00.000Z', true, true],
+  ['p_cat_20261231_k2399', 'scorpmemes', "Toda cidade tem né kkk", 'gh:videos-5000-e/7543647005424241925', '2026-12-31T15:01:00.000Z', true, true],
+  ['p_cat_20261231_k2400', 'scorpbrasil', "“Ei amigo me dá um toque aqui” O toque:", 'gh:videos-5000-e/7567436167482821896', '2026-12-31T15:00:00.000Z', true, true],
+  ['p_cat_20261231_k2401', 'scorpbrasil', "As vezes eu só quero refletir", 'gh:videos-5000-e/7605976498331323669', '2026-12-31T14:59:00.000Z', true, true],
+  ['p_cat_20261231_k2402', 'scorpmusica', "deixe ela com o show dela", 'gh:videos-5000-e/7629519486223256853', '2026-12-31T14:58:00.000Z', true, true],
+  ['p_cat_20261231_k2403', 'scorpculinaria', "Bica tá com tempo", 'gh:videos-5000-e/7669975644381416725', '2026-12-31T14:57:00.000Z', true, true],
+  ['p_cat_20261231_k2404', 'scorpmemes', "Indo no açougue comprar cupim em 2027 kkk", 'gh:videos-5000-e/7714479200933104917', '2026-12-31T14:56:00.000Z', true, true],
+  ['p_cat_20261231_k2405', 'scorpmemes', "Obrigada meu Deus seja padrinho!", 'gh:videos-5000-e/7715216546410401044', '2026-12-31T14:55:00.000Z', true, true],
+  ['p_cat_20261231_k2406', 'scorpesportes', "Não existe mais amor", 'gh:videos-5000-e/7720508909609422088', '2026-12-31T14:54:00.000Z', true, true],
+  ['p_cat_20261231_k2407', 'scorppodcasts', "ELE NÃO MERECEU O PÓDIO. O ex piloto de Fórmula 1, Felipe", 'gh:videos-5000-e/7706215401490795783', '2026-12-31T14:53:00.000Z', true, true],
+  ['p_cat_20261231_k2408', 'scorpmusica', "É de menina", 'gh:videos-5000-e/7719692913847864583', '2026-12-31T14:52:00.000Z', true, true],
+  ['p_cat_20261231_k2409', 'scorpmusica', "Domingo no R", 'gh:videos-5000-e/7716408963255815445', '2026-12-31T14:51:00.000Z', true, true],
+  ['p_cat_20261231_k2410', 'scorpbrasil', "Bom Diaaaaa!!!", 'gh:videos-5000-e/7714397746500865298', '2026-12-31T14:50:00.000Z', true, true],
+  ['p_cat_20261231_k2411', 'scorpmusica', "Obrigado deus pela oportunidade obrigado fãs ️️", 'gh:videos-5000-e/7718928476966784262', '2026-12-31T14:49:00.000Z', true, true],
+  ['p_cat_20261231_k2412', 'scorpmusica', "Pelas parte onde nós é cria", 'gh:videos-5000-e/7713387614392306951', '2026-12-31T14:48:00.000Z', true, true],
+  ['p_cat_20261231_k2413', 'scorpmemes', "Humor pra rir sem parar", 'gh:videos-5000-e/7652232454610210068', '2026-12-31T14:47:00.000Z', true, true],
+  ['p_cat_20261231_k2414', 'scorpmusica', "Quem concorda respira ‍", 'gh:videos-5000-e/7724041289792081160', '2026-12-31T14:46:00.000Z', true, true],
+  ['p_cat_20261231_k2415', 'scorpmusica', "La cruzzzzzz pode me morder", 'gh:videos-5000-e/7687227476954598677', '2026-12-31T14:45:00.000Z', true, true],
+  ['p_cat_20261231_k2416', 'scorppodcasts', "O cancelamento dura só 3 dias?", 'gh:videos-5000-e/7697441434298780929', '2026-12-31T14:44:00.000Z', true, true],
+  ['p_cat_20261231_k2417', 'scorpmusica', "ALONEEEEEEEE", 'gh:videos-5000-e/7712135125806484757', '2026-12-31T14:43:00.000Z', true, true],
+  ['p_cat_20261231_k2418', 'scorpbrasil', "Como responde uma rima dessa?", 'gh:videos-5000-e/7516231583141989637', '2026-12-31T14:42:00.000Z', true, true],
+  ['p_cat_20261231_k2419', 'scorpmusica', "RESENHA 085", 'gh:videos-5000-e/7719829695428054290', '2026-12-31T14:41:00.000Z', true, true],
+  ['p_cat_20261231_k2420', 'scorppodcasts', "Corte de podcast que tá bombando", 'gh:videos-5000-e/7686274000200256775', '2026-12-31T14:40:00.000Z', true],
+  ['p_cat_20261231_k2421', 'scorpmusica', "Creusa quebrando tudo na praiaaaa", 'gh:videos-5000-e/7723688878011436296', '2026-12-31T14:39:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -4454,6 +4485,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_36', CATEGORY_SEED_POSTS_36],
   ['categorySeed5000_37', CATEGORY_SEED_POSTS_37],
   ['categorySeed5000_38', CATEGORY_SEED_POSTS_38],
+  ['categorySeed5000_39', CATEGORY_SEED_POSTS_39],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -6230,7 +6262,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 97, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 98, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
