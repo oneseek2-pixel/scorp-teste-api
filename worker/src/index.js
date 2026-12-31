@@ -2649,6 +2649,58 @@ const CATEGORY_SEED_POSTS_19 = [
   ['p_cat_20261231_k0683', 'scorpbrasil', "Relembrando um clássico do Pentágono", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7711873756808908038.mp4', '2026-12-31T03:44:00.000Z', true],
   ['p_cat_20261231_k0684', 'scorppodcasts', "Ah, mas se eu tivesse dinheiro", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7720034650122489109.mp4', '2026-12-31T03:43:00.000Z', true],
 ];
+// v64+ lote 1000/5000 (31/12): 49 shortsOnly 480p.
+const CATEGORY_SEED_POSTS_20 = [
+  ['p_cat_20261231_k0685', 'scorpbrasil', "Vídeo antigo de Silvio Santos sobre Eliana viraliza", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7383895030731115782.mp4', '2026-12-31T09:59:00.000Z', true],
+  ['p_cat_20261231_k0686', 'scorpbrasil', "Leonardo comenta sobre a notícia de Bruna Marquezine ser sua nora", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7382609563003915526.mp4', '2026-12-31T09:58:00.000Z', true],
+  ['p_cat_20261231_k0687', 'scorpbrasil', "Vida selvagem na Floresta Amazônica em imagens reais", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7604957539410677012.mp4', '2026-12-31T09:57:00.000Z', true],
+  ['p_cat_20261231_k0688', 'scorpmemes', "Felino de IA em momento engraçado parte 2", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7709953959011667218.mp4', '2026-12-31T09:56:00.000Z', true],
+  ['p_cat_20261231_k0689', 'scorpmemes', "Gato digital fazendo graça parte 2", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7721473669922426130.mp4', '2026-12-31T09:55:00.000Z', true],
+  ['p_cat_20261231_k0690', 'scorpmemes', "Gatinho de IA em cena viral parte 2", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7717589784922770695.mp4', '2026-12-31T09:54:00.000Z', true],
+  ['p_cat_20261231_k0691', 'scorpmemes', "El Gato apronta mais uma vez parte 2", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7708849737822211346.mp4', '2026-12-31T09:53:00.000Z', true],
+  ['p_cat_20261231_k0692', 'scorpmemes', "Gato animado diverte a internet parte 2", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7713347719099583752.mp4', '2026-12-31T09:52:00.000Z', true],
+  ['p_cat_20261231_k0693', 'scorpmemes', "Gatinho de IA fazendo bagunça parte 2", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7705150517869137160.mp4', '2026-12-31T09:51:00.000Z', true],
+  ['p_cat_20261231_k0694', 'scorpmemes', "El Gato perde a paciência com o Claude", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7531143146470690054.mp4', '2026-12-31T09:50:00.000Z', true],
+  ['p_cat_20261231_k0695', 'scorpbrasil', "Animais da Amazônia em imagens reais da vida selvagem", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7620880501796080917.mp4', '2026-12-31T09:49:00.000Z', true],
+  ['p_cat_20261231_k0696', 'scorpbrasil', "Animais da Amazônia brasileira em vídeo natural", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7628682815541972245.mp4', '2026-12-31T09:48:00.000Z', true],
+  ['p_cat_20261231_k0697', 'scorpmemes', "El Gato em momento que bombou na live", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7533004992916065592.mp4', '2026-12-31T09:47:00.000Z', true],
+  ['p_cat_20261231_k0698', 'scorpbrasil', "Animais ativos à luz do dia na Floresta Amazônica", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7602694566906465557.mp4', '2026-12-31T09:46:00.000Z', true],
+  ['p_cat_20261231_k0699', 'scorpbrasil', "Eliana manda recado para Sílvio Santos em seu último programa no SBT", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7383844028413922565.mp4', '2026-12-31T09:45:00.000Z', true],
+  ['p_cat_20261231_k0700', 'scorpmemes', "El Gato discute com a inteligência artificial", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7667300818608999698.mp4', '2026-12-31T09:44:00.000Z', true],
+  ['p_cat_20261231_k0701', 'scorpbrasil', "Gato surpreso vira meme na hora", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7289610490802867462.mp4', '2026-12-31T09:43:00.000Z', true],
+  ['p_cat_20261231_k0702', 'scorpbrasil', "Lucas aconselha: você precisa ser mais humilde", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7382414002904632582.mp4', '2026-12-31T09:42:00.000Z', true],
+  ['p_cat_20261231_k0703', 'scorpbrasil', "Ratinho faz sátira à chegada de Eliana à Globo", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7385259648250580230.mp4', '2026-12-31T09:41:00.000Z', true],
+  ['p_cat_20261231_k0704', 'scorpmemes', "Live do El Gato rende cena viral", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7692233730978778376.mp4', '2026-12-31T09:40:00.000Z', true],
+  ['p_cat_20261231_k0705', 'scorpmemes', "El Gato conversa com o Claude na live parte 2", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7570475272433093896.mp4', '2026-12-31T09:39:00.000Z', true],
+  ['p_cat_20261231_k0706', 'scorpmemes', "El Gato reage e viraliza na live", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7616412186251922696.mp4', '2026-12-31T09:38:00.000Z', true],
+  ['p_cat_20261231_k0707', 'scorpmemes', "El Gato reage ao vivo e a cena viraliza", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7684333913287822600.mp4', '2026-12-31T09:37:00.000Z', true],
+  ['p_cat_20261231_k0708', 'scorpmemes', "Corte bombando do El Gato na live", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7533455236632022278.mp4', '2026-12-31T09:36:00.000Z', true],
+  ['p_cat_20261231_k0709', 'scorpbrasil', "Mariah Carey faz hit atrás de hit em São Paulo", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7709336427124886804.mp4', '2026-12-31T09:35:00.000Z', true],
+  ['p_cat_20261231_k0710', 'scorpesportes', "Piggyback e shiftpower fazem a diferença em carro 1.0 turbo?", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7709921430703459605.mp4', '2026-12-31T09:34:00.000Z', true],
+  ['p_cat_20261231_k0711', 'scorpbrasil', "Novo suv híbrido flex da volkswagen vai se chamar t-roc!", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7714871116040260872.mp4', '2026-12-31T09:33:00.000Z', true],
+  ['p_cat_20261231_k0712', 'scorpbrasil', "Eu tô achando que sou bonito demais pra ser verdade", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7627226529013026068.mp4', '2026-12-31T09:32:00.000Z', true],
+  ['p_cat_20261231_k0713', 'scorpbrasil', "Gatinho acha que nasceu dia primeiro de abril", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7607980418515684629.mp4', '2026-12-31T09:31:00.000Z', true],
+  ['p_cat_20261231_k0714', 'scorpbrasil', "Gato viral fazendo a maior bagunça", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7611984135556467988.mp4', '2026-12-31T09:30:00.000Z', true],
+  ['p_cat_20261231_k0715', 'scorpbrasil', "Gatinho apronta e viraliza na internet no Brasil", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7606897393740549397.mp4', '2026-12-31T09:29:00.000Z', true],
+  ['p_cat_20261231_k0716', 'scorpbrasil', "Pescadora enfrenta jaú gigante de 76 quilos em SC", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7725208837279550721.mp4', '2026-12-31T09:28:00.000Z', true],
+  ['p_cat_20261231_k0717', 'scorpbrasil', "Vittar faz participação surpresa em show", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7712853071855996181.mp4', '2026-12-31T09:27:00.000Z', true],
+  ['p_cat_20261231_k0718', 'scorpbrasil', "Byd mako finalmente revelada por completo!", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7714695631620607233.mp4', '2026-12-31T09:26:00.000Z', true],
+  ['p_cat_20261231_k0719', 'scorpbrasil', "Fiat Argo X já passou pelo crash test", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7716579467417685256.mp4', '2026-12-31T09:25:00.000Z', true],
+  ['p_cat_20261231_k0720', 'scorpbrasil', "Pedro Sampaio confirma álbum de funk para 2027", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7717503078286642453.mp4', '2026-12-31T09:24:00.000Z', true],
+  ['p_cat_20261231_k0721', 'scorpesportes', "Dodge Viper híbrido queima óleo e gasolina", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7709910670552206612.mp4', '2026-12-31T09:23:00.000Z', true],
+  ['p_cat_20261231_k0722', 'scorpesportes', "0 a 100 km/h, 0 a 400 metros com o honda civic si!", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7717685329460989205.mp4', '2026-12-31T09:22:00.000Z', true],
+  ['p_cat_20261231_k0723', 'scorpnoticias', "Dupla é presa em flagrante com moto roubada em São Paulo", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7713955345906863380.mp4', '2026-12-31T09:21:00.000Z', true],
+  ['p_cat_20261231_k0724', 'scorpesportes', "Carro esportivo vermelho chamando atenção na pista", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7714408144700525825.mp4', '2026-12-31T09:20:00.000Z', true],
+  ['p_cat_20261231_k0725', 'scorpbrasil', "Fiat Fastback tira nota zero em segurança", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7715107781380164872.mp4', '2026-12-31T09:19:00.000Z', true],
+  ['p_cat_20261231_k0726', 'scorpnoticias', "Operação da Guarda Municipal recolhe produtos irregulares", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7652823208827079944.mp4', '2026-12-31T09:18:00.000Z', true],
+  ['p_cat_20261231_k0727', 'scorpesportes', "Mercedes-AMG GT63 x Porsche Panamera nos 1000 metros", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7717679424971361557.mp4', '2026-12-31T09:17:00.000Z', true],
+  ['p_cat_20261231_k0728', 'scorpesportes', "Momento viral bombando nas redes sociais", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7454218640729066757.mp4', '2026-12-31T09:16:00.000Z', true],
+  ['p_cat_20261231_k0729', 'scorpesportes', "Carro, moto e cavalo em cena que viralizou", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7453181589485292805.mp4', '2026-12-31T09:15:00.000Z', true],
+  ['p_cat_20261231_k0730', 'scorpbrasil', "Natureza impressionante em registro viral", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7440207685691247928.mp4', '2026-12-31T09:14:00.000Z', true],
+  ['p_cat_20261231_k0731', 'scorpnoticias', "Carreta arrasta carro por metros em rodovia", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7675423077366353159.mp4', '2026-12-31T09:13:00.000Z', true],
+  ['p_cat_20261231_k0732', 'scorpesportes', "Resgate do Opala Comodoro 76 parte 2", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7673553902112918802.mp4', '2026-12-31T09:12:00.000Z', true],
+  ['p_cat_20261231_k0733', 'scorpnoticias', "Motorista de 69 anos é detido após perder o controle do carro", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7645074450660085000.mp4', '2026-12-31T09:11:00.000Z', true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -2669,6 +2721,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261231r', CATEGORY_SEED_POSTS_17],
   ['categorySeed20261231s', CATEGORY_SEED_POSTS_18],
   ['categorySeed20261231t', CATEGORY_SEED_POSTS_19],
+  ['categorySeed20261231u', CATEGORY_SEED_POSTS_20],
 ];
 export function applyCategorySeedPosts(db,
     batches = CATEGORY_SEED_BATCHES) {
@@ -4281,7 +4334,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 75, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 76, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
