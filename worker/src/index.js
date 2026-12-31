@@ -69,6 +69,13 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v60 (QA 30/12 23:33): @italo sumiu deslogado porque o dono
+// trocou o @ (conta Premium 3650d virou outro handle) e o @
+// reservado impedia voltar. Restaura @italo uma vez na conta do
+// dono (Premium 3650d/historico italo|italoy), sem perder dados/
+// Premium/seguidores (mesmo id); troca de @ grava usernameHistory,
+// by-handle/login resolvem handle antigo e o dono pode retomar
+// @italo depois (reservado segue valendo p/ terceiros).
 // v58 (dono 30/12): shortsOnly (boolean, so oficial/@italo,
 // como category): video que vive SO nos Curtos, fora do feed/
 // Explorar/perfil no cliente; detalhe/link direto /p/ abrem.
@@ -486,6 +493,25 @@ function ensureAdsDb(db) {
 // um prazo maior ja existente. Credito infinito de anuncios segue
 // a conta (isAdInfiniteUser aceita o @ novo). Retorna se mudou algo
 // (o construtor persiste na hora).
+const handleHistoryOf = (a) => (Array.isArray(a?.usernameHistory)
+  ? a.usernameHistory : [])
+  .map(x => String(x?.username || x || '').toLowerCase()).filter(Boolean);
+// Conta do dono: Premium de 3650 dias (so ele recebeu) ou quem ja
+// foi @italo/@italoy. Nunca casa conta comum nem oficial.
+const isOwnerItaloAccount = (a) => !!a && !a.officialScorp &&
+  (Number(a.premiumDurationDays) >= 3650 ||
+   handleHistoryOf(a).some(h => h === 'italo' || h === 'italoy') ||
+   ['italo', 'italoy'].includes(String(a.username || '').toLowerCase()));
+function recordUsernameHistory(a, oldHandle) {
+  const old = String(oldHandle || '').trim();
+  if (!old || old.toLowerCase() ===
+      String(a.username || '').toLowerCase()) return;
+  a.usernameHistory = Array.isArray(a.usernameHistory)
+    ? a.usernameHistory : [];
+  if (!handleHistoryOf(a).includes(old.toLowerCase()))
+    a.usernameHistory.push({ username: old,
+      changedAt: new Date().toISOString() });
+}
 function applyOwnerItalo(db) {
   const accounts = db.accounts || [];
   const owner = accounts.find(a =>
@@ -493,9 +519,22 @@ function applyOwnerItalo(db) {
   const taken = accounts.some(a =>
     String(a.username || '').toLowerCase() === 'italo');
   let changed = false;
-  const target = owner && !taken ? owner
+  let target = owner && !taken ? owner
     : accounts.find(a => String(a.username || '').toLowerCase() === 'italo');
   if (owner && !taken) { owner.username = 'italo'; changed = true; }
+  // v60: restaura @italo UMA vez se o dono trocou o @ e o handle
+  // ficou livre (flag evita desfazer troca futura dele; retomar
+  // depois continua possivel pelo PATCH, ver isOwnerItaloAccount).
+  if (!target && !taken && !db.ownerItaloRestoredV60) {
+    const renamed = accounts.find(isOwnerItaloAccount);
+    if (renamed) {
+      const before = renamed.username;
+      renamed.username = 'italo';
+      recordUsernameHistory(renamed, before);
+      target = renamed; changed = true;
+    }
+    db.ownerItaloRestoredV60 = true; changed = true;
+  }
   if (target) {
     const now = Date.now();
     const until = now + 3650 * 24 * 60 * 60 * 1000;
@@ -3508,7 +3547,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 59, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 60, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v57 (dono 30/12): link limpo scorpx.pages.dev/p/<id>
          colado em qualquer lugar (Telegram/WhatsApp/...) vira
@@ -3671,7 +3710,9 @@ export class ScorpState {
         const idf = String(body.identifier || body.email || body.username || '').replace(/^@/, '').trim().toLowerCase();
         if (this.rateLimited('login:' + clientIp(req) + ':' + idf, 20, 10 * 60 * 1000))
           return send(429, { error: 'Muitas tentativas de login. Espere alguns minutos e tente de novo.' });
-        const a = db.accounts.find(x => x.email === idf || x.username.toLowerCase() === idf);
+        const a = db.accounts.find(x => x.email === idf ||
+          x.username.toLowerCase() === idf ||
+          handleHistoryOf(x).includes(idf));
         if (!a) await pbkdf2Hex(String(body.password || ''), randomHex(16)); // tempo parecido c/ senha errada
         if (!a || !(await checkPw(String(body.password || ''), a)))
           return send(401, { error: 'Conta de teste não encontrada ou senha errada. Contas antigas não existem aqui.' });
@@ -3702,7 +3743,9 @@ export class ScorpState {
           if (!/^[A-Za-z0-9_.-]{3,30}$/.test(nextUsername))
             return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
           if (nextUsername.toLowerCase() !== me.username.toLowerCase() &&
-              isReservedUsername(nextUsername))
+              isReservedUsername(nextUsername) &&
+              !(nextUsername.toLowerCase() === 'italo' &&
+                isOwnerItaloAccount(me)))
             return send(409, { error: 'Esse @usuário é reservado.' });
           if (db.accounts.some(a => a.id !== me.id &&
               a.username.toLowerCase() === nextUsername.toLowerCase()))
@@ -3722,7 +3765,12 @@ export class ScorpState {
           me.bannerDisabled = body.bannerDisabled;
         if (typeof body.receiveCategoryContent === 'boolean')
           me.receiveCategoryContent = body.receiveCategoryContent;
-        if (nextUsername) me.username = nextUsername;
+        if (nextUsername &&
+            nextUsername.toLowerCase() !== me.username.toLowerCase()) {
+          const beforeHandle = me.username;
+          me.username = nextUsername;
+          recordUsernameHistory(me, beforeHandle);
+        }
         if (nextBirthYear !== null) {
           me.birthYear = nextBirthYear; me.ageVerified = true;
         }
@@ -3733,11 +3781,18 @@ export class ScorpState {
         if (!me) return send(401, { error: 'Não autenticado.' });
         const u = String(body.username || '').replace(/^@/, '').trim();
         if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u)) return send(400, { error: 'Usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou underline.' });
-        if (u.toLowerCase() !== me.username.toLowerCase() && isReservedUsername(u))
+        if (u.toLowerCase() !== me.username.toLowerCase() &&
+            isReservedUsername(u) &&
+            !(u.toLowerCase() === 'italo' && isOwnerItaloAccount(me)))
           return send(409, { error: 'Esse @usuário é reservado.' });
         if (db.accounts.some(a => a.id !== me.id && a.username.toLowerCase() === u.toLowerCase()))
           return send(409, { error: 'Usuário indisponível.' });
-        me.username = u; this.syncUserIntoState(me); await this.save(); return send(200, { ok: true });
+        if (u.toLowerCase() !== me.username.toLowerCase()) {
+          const beforeHandle = me.username;
+          me.username = u;
+          recordUsernameHistory(me, beforeHandle);
+        }
+        this.syncUserIntoState(me); await this.save(); return send(200, { ok: true });
       }
       if (path === '/api/auth/change-password' && req.method === 'POST') {
         if (!me || !(await checkPw(String(body.currentPassword || ''), me))) return send(401, { error: 'Senha atual errada.' });
@@ -3776,9 +3831,14 @@ export class ScorpState {
       }
       const byHandle = /^\/api\/users\/by-handle\/(.+)$/.exec(path);
       if (byHandle) {
-        const a = db.accounts.find(x => x.username.toLowerCase() === decodeURIComponent(byHandle[1]).replace(/^@/, '').toLowerCase());
+        const want = decodeURIComponent(byHandle[1]).replace(/^@/, '').toLowerCase();
+        const a = db.accounts.find(x => x.username.toLowerCase() === want) ||
+          db.accounts.find(x => handleHistoryOf(x).includes(want));
         if (a) this.syncUserIntoState(a); // contadores frescos
-        return a ? send(200, { user: pubUser(a) }) : send(404, { error: 'Não encontrado.' });
+        return a ? send(200, { user: pubUser(a),
+          ...(a.username.toLowerCase() !== want
+            ? { aliasOf: a.username } : {}) })
+          : send(404, { error: 'Não encontrado.' });
       }
       if (path === '/api/state' && req.method === 'GET') {
         const since = url.searchParams.get('since');

@@ -51,7 +51,7 @@ const j = async (p) => {
   let data = null; try { data = await r.json(); } catch {}
   return { status: r.status, data };
 };
-ok('health version=59', (await j('/api/health')).data.version === 59);
+ok('health version=60', (await j('/api/health')).data.version === 60);
 const v = await j('/api/share/post/p_video');
 ok('video publico 200 + url absoluta + autor',
   v.status === 200 && v.data.post.media[0].type === 'video' &&
