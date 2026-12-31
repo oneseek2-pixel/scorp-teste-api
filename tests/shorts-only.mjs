@@ -67,7 +67,7 @@ const mkPost = (id, authorId, extra = {}) => ({ id, authorId,
   media: [{ type: 'video', url: 'https://x/' + id + '.mp4' }],
   comments: [], likedByUserIds: [], ...extra });
 
-ok('health version=58', (await j('GET', '/api/health')).data.version === 58);
+ok('health version=59', (await j('GET', '/api/health')).data.version === 59);
 
 // ---- oficial e @italo mantem shortsOnly ----
 const brasil = api.db.accounts.find(a => a.username === 'scorpbrasil');
