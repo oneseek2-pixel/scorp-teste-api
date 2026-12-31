@@ -2960,6 +2960,23 @@ const CATEGORY_SEED_POSTS_22 = [
   ['p_cat_20261231_k0985', 'scorpbrasil', "Hoje eu tô na praia e tô feliz", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7720054929943055637.mp4', '2026-12-31T09:00:00.000Z', true],
   ['p_cat_20261231_k0986', 'scorppodcasts', "Tatá Barok fala sobre luciferianismo", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7409685031305694470.mp4', '2026-12-31T08:59:00.000Z', true],
 ];
+// v64+ lote 1000/5000 (31/12): 14 shortsOnly 480p.
+const CATEGORY_SEED_POSTS_23 = [
+  ['p_cat_20261231_k0987', 'scorpbrasil', "Festa no beat do Tyler", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7721516035739864321.mp4', '2026-12-31T11:03:00.000Z', true],
+  ['p_cat_20261231_k0988', 'scorppodcasts', "Análise judicial sobre contratos e consultorias", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7681336578563771664.mp4', '2026-12-31T11:02:00.000Z', true],
+  ['p_cat_20261231_k0989', 'scorppodcasts', "Opinião polêmica de Tatá Barok", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7410782749331639557.mp4', '2026-12-31T11:01:00.000Z', true],
+  ['p_cat_20261231_k0990', 'scorppodcasts', "Ela é mãe solteira", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7688059408898673941.mp4', '2026-12-31T11:00:00.000Z', true],
+  ['p_cat_20261231_k0991', 'scorppodcasts', "Lilith deu a maçã para Eva", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7410469117448244485.mp4', '2026-12-31T10:59:00.000Z', true],
+  ['p_cat_20261231_k0992', 'scorppodcasts', "Regras do confronto e dinâmica de perguntas", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7677748659076861192.mp4', '2026-12-31T10:58:00.000Z', true],
+  ['p_cat_20261231_k0993', 'scorpbrasil', "A palavra que sempre faz o Magrão vencer", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7710049329817341204.mp4', '2026-12-31T10:57:00.000Z', true],
+  ['p_cat_20261231_k0994', 'scorpbrasil', "No fim da gravação teve que rolar umas rimas", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7720750080323570965.mp4', '2026-12-31T10:56:00.000Z', true],
+  ['p_cat_20261231_k0995', 'scorpbrasil', "Estão falando que eu estou cheio do dinheiro", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7718159274370796821.mp4', '2026-12-31T10:55:00.000Z', true],
+  ['p_cat_20261231_k0996', 'scorppodcasts', "Dá trabalho ter uma Ferrari", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7455816485240409350.mp4', '2026-12-31T10:54:00.000Z', true],
+  ['p_cat_20261231_k0997', 'scorpbrasil', "Quando junta os três", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7721523022703791366.mp4', '2026-12-31T10:53:00.000Z', true],
+  ['p_cat_20261231_k0998', 'scorppodcasts', "Pablo Marçal pode se tornar candidato a presidente", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7412766095402093829.mp4', '2026-12-31T10:52:00.000Z', true],
+  ['p_cat_20261231_k0999', 'scorpbrasil', "Usou o bordão, é fatality na hora", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7710049319096798516.mp4', '2026-12-31T10:51:00.000Z', true],
+  ['p_cat_20261231_k1000', 'scorpbrasil', "Invadi a sede e desafiei a equipe", 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/7719571463887392020.mp4', '2026-12-31T10:50:00.000Z', true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -2983,6 +3000,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261231u', CATEGORY_SEED_POSTS_20],
   ['categorySeed20261231v', CATEGORY_SEED_POSTS_21],
   ['categorySeed20261231w', CATEGORY_SEED_POSTS_22],
+  ['categorySeed20261231x', CATEGORY_SEED_POSTS_23],
 ];
 export function applyCategorySeedPosts(db,
     batches = CATEGORY_SEED_BATCHES) {
@@ -3011,6 +3029,28 @@ export function applyCategorySeedPosts(db,
   db[flag] = true; changed = true;
   }
   return changed;
+}
+
+// v79 post oficial @s 31/12: logo/design novos + 1000 Curtos, prints reais.
+function applyOfficialPost20261231(db) {
+  if (db.officialPost20261231) return false;
+  const author = (db.accounts || []).find(a =>
+    String(a.username || '').toLowerCase() === 's' && a.officialScorp === true);
+  if (!author) return false;
+  db.state.posts = db.state.posts || [];
+  if (!db.state.posts.some(x => x && x.id === 'p_oficial_20261231_logo')) {
+    db.state.posts.push({ id: 'p_oficial_20261231_logo', authorId: author.id,
+      content: 'A Scorp mudou. E mudou de verdade.\n\nNova logo, novo design e 1.000 vídeos novos nos Curtos.\n\nHoje a Scorp ganhou uma identidade nova: a logo nova está no topo, no menu, no login, no cadastro, nos perfis oficiais e até na animação de puxar para atualizar. No login e no cadastro, a logo animada aparece no meio da tela, com o fundo no mesmo tom dela.\n\nO design também foi refeito nos detalhes:\n• Curtos com botões em pílula larga, número de curtidas rolando para cima e para baixo, vibração ao curtir e uma barra só embaixo.\n• Feed com vídeos e fotos maiores, nos formatos certos, sem borda lateral sobrando.\n• Tipografia nova, espaçamento menor, cabeçalho mais fino e linhas mais suaves.\n• Carregamento novo em skeleton: cada página carrega no formato dela, sem logo cinza pulsando.\n• Sala que desce e continua tocando em segundo plano, com página de posts compartilhados no chat.\n• Responder pelo feed abre a tela de resposta completa, igual você pediu.\n• DM com três pontinhos, excluir conversa e visualizações contando de verdade nos posts.\n• Vídeo de outra pessoa colado pelo link mostra o autor original dentro do vídeo.\n• Menu novo: Sala, Comunidades, Premium e Baixar o app dentro do Ver mais.\n• Embaixo do menu: Privacidade e LGPD, Termos, Sobre, Ajuda, Cookies e Regras.\n• Botão + no menu para adicionar outra conta ou criar uma nova, sem sair da atual.\n• Perfis oficiais com a foto da logo nova.\n\nE os Curtos encheram: são 1.000 vídeos novos publicados hoje, só nos Curtos, de dancinha, humor, podcast, El Gato, memes virais, músicas bombando, cortes de lives, batalha, ação e variados de todo tipo. Brasil com mais peso, algoritmo diferente para cada pessoa: quem assiste mais de um tema recebe mais daquele tema, quem pula rápido recebe menos, e vídeo já visto não volta logo.\n\nIsso aqui é a Scorp ficando pronta para receber público: design novo, conteúdo cheio e cada detalhe no código-fonte.\n\nAbre os Curtos e rola. Tem vídeo novo para horas.\nScorp — scorpx.pages.dev',
+      media: [
+        { type: 'image', url: 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/scorp-feed-logo-nova.png' },
+        { type: 'image', url: 'https://github.com/oneseek2-pixel/scorp-rn/releases/download/videos-20261231/scorp-menu-novo.png' }],
+      replyPolicy: 'todos', createdAt: new Date().toISOString(),
+      likesCount: 0, repostsCount: 0, bookmarksCount: 0, viewsCount: 0,
+      likedByUserIds: [], repostedByUserIds: [], bookmarkedByUserIds: [],
+      viewedByUserIds: [], comments: [] });
+  }
+  db.officialPost20261231 = true;
+  return true;
 }
 const pubUser = (a, viewerId) => ({
   id: a.id, name: a.name, username: a.username,
@@ -3100,7 +3140,7 @@ export class ScorpState {
     const dirtyEmpresas = applyEmpresasGold(db);
     const dirtyOfficials = applyOfficialAccounts(db);
     const dirtyInvites = ensureInviteCodes(db); // v40 codigos 6 digitos
-    const dirtyCatSeed = applyCategorySeedPosts(db); // v45+v46+v48+v49+v50+v51+v52
+    const dirtyCatSeed = applyCategorySeedPosts(db) || applyOfficialPost20261231(db); // v45+v46+v48+v49+v50+v51+v52
     this.dbDirtyOnLoad = dirtyItalo || dirtyEmpresas ||
       dirtyOfficials || dirtyInvites || dirtyCatSeed;
     if (!db.updatedAt) db.updatedAt = new Date().toISOString();
@@ -4595,7 +4635,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 78, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 80, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
