@@ -69,6 +69,12 @@ function stickerCheck(url, source) {
   }
   return { ok: true, value: { url: u.toString(), source: found[0] } };
 }
+// v58 (dono 30/12): shortsOnly (boolean, so oficial/@italo,
+// como category): video que vive SO nos Curtos, fora do feed/
+// Explorar/perfil no cliente; detalhe/link direto /p/ abrem.
+// Comum nao forja (sanitizeCategoryFields remove; postForViewer
+// suprime legado; comentario nao carrega). Seed de categoria
+// aceita 6o elemento opcional shortsOnly na tupla.
 // v52: lote de 12 de politica, 10 postados (1 longo de
 // 19min49 e 1 com menor ao fundo segurados), sem credito.
 // v51: lote forro/motos/Trump-Cuba-Lula (novela Hanna segurada:
@@ -800,6 +806,7 @@ const monthYearPt = (iso) => {
 // comum nao forja: os tres campos sao removidos na escrita
 // (mergeSync) e suprimidos na leitura (postForViewer) mesmo se
 // um banco antigo ja tiver o campo gravado por comum.
+// v58: shortsOnly segue a mesma regra (so oficial/@italo).
 const isCategoryAuthor = (a) => !!a &&
   (a.officialScorp === true ||
    String(a.username || '').toLowerCase() === 'italo');
@@ -835,7 +842,7 @@ function sanitizeCategoryFields(post, author) {
   if (!post || typeof post !== 'object') return post;
   if (!isCategoryAuthor(author)) {
     delete post.category; delete post.categoryFeed;
-    delete post.sourceCredit;
+    delete post.sourceCredit; delete post.shortsOnly;
     return post;
   }
   const derived = countryThemeCategoryOf(author);
@@ -843,6 +850,8 @@ function sanitizeCategoryFields(post, author) {
   if (category) post.category = category; else delete post.category;
   post.categoryFeed = !!category && !post.replyToId &&
     (post.categoryFeed === true || !!derived);
+  // v58: so nos Curtos (fora do feed); resposta nunca e shortsOnly.
+  post.shortsOnly = post.shortsOnly === true && !post.replyToId;
   const credit = cleanSourceCredit(post.sourceCredit);
   if (credit) post.sourceCredit = credit; else delete post.sourceCredit;
   return post;
@@ -1590,24 +1599,133 @@ const CATEGORY_SEED_POSTS_11 = [
    'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/374d3610631c001ccacb',
    '2026-12-30T09:24:00.000Z'],
 ];
-function applyCategorySeedPosts(db) {
+// Tupla do seed: [id, handle, content, url, createdAt] e, desde
+// a v58, 6o elemento OPCIONAL shortsOnly (true = so nos Curtos,
+// fora do feed; omitido/false = feed + Curtos, como antes).
+// v58 lote 100 (dono 30/12): 99 shortsOnly (so Curtos) + 1 @scorpbrasil no feed, sem credito/sem crianca, baixados direto TikTok.
+const CATEGORY_SEED_POSTS_12 = [
+  ['p_cat_20261230_c100_001', 'scorpbrasil', "Na roça, dessa vez ele foi esperto", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0a346d4f72fdd9b0886c', '2026-12-31T00:30:00.000Z', true],
+  ['p_cat_20261230_c100_002', 'scorpbrasil', "Humor na roça: a poiquera", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/490e202c0639adce26c6', '2026-12-31T00:29:00.000Z', true],
+  ['p_cat_20261230_c100_003', 'scorpbrasil', "Pensaram que o funcionário novo tinha ido embora", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8f32d3cb63a86f2dea7c', '2026-12-31T00:28:00.000Z', true],
+  ['p_cat_20261230_c100_004', 'scorpbrasil', "O funcionário novo chegou na roça", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/5d76c6673d70fec66705', '2026-12-31T00:27:00.000Z', true],
+  ['p_cat_20261230_c100_005', 'scorpbrasil', "É bom que o mosquito pega outro também", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/eb55e5f4c9667e297064', '2026-12-31T00:26:00.000Z', true],
+  ['p_cat_20261230_c100_006', 'scorpbrasil', "Ele decidiu ir atrás dele na roça", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/73bbd690b0cbf0d7f938', '2026-12-31T00:25:00.000Z', true],
+  ['p_cat_20261230_c100_007', 'scorpbrasil', "Ai ai ai é o amor na roça", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e54484becddc42b0d53b', '2026-12-31T00:24:00.000Z', true],
+  ['p_cat_20261230_c100_008', 'scorpbrasil', "O neto não foi embora da fazenda", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/22bf284d6f8171706312', '2026-12-31T00:23:00.000Z', true],
+  ['p_cat_20261230_c100_009', 'scorpbrasil', "Animação de grau e fuga na estrada", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/d6138ea6ca1fd04283a0', '2026-12-31T00:22:00.000Z', true],
+  ['p_cat_20261230_c100_010', 'scorpbrasil', "Animação de moto de grau no trânsito", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/1c64096d051d0a61614f', '2026-12-31T00:21:00.000Z', true],
+  ['p_cat_20261230_c100_011', 'scorpbrasil', "Gol G4 vermelho rebaixado", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/8c306434496b36b10605', '2026-12-31T00:20:00.000Z', true],
+  ['p_cat_20261230_c100_012', 'scorpbrasil', "Engenheiros projetando a XRE 300", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/a4780979591da030961d', '2026-12-31T00:19:00.000Z', true],
+  ['p_cat_20261230_c100_013', 'scorpbrasil', "Novela de IA: que trem estranho é esse?", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ef4f080ecc4446743fa5', '2026-12-31T00:18:00.000Z', true],
+  ['p_cat_20261230_c100_014', 'scorpbrasil', "Novela de IA: Boquenilce e o porco Pulu", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0b25906da5a529aebe61', '2026-12-31T00:17:00.000Z', true],
+  ['p_cat_20261230_c100_015', 'scorpbrasil', "Novela de IA: o áudio errado", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/79d6cc303305e6e12949', '2026-12-31T00:16:00.000Z', true],
+  ['p_cat_20261230_c100_016', 'scorpbrasil', "Novela de IA: Boquenilce tá com prisão de ventre", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c481bf93d09b7a52161c', '2026-12-31T00:15:00.000Z', true],
+  ['p_cat_20261230_c100_017', 'scorpbrasil', "Novela de IA: a limpeza espiritual", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/87699193e54a25511995', '2026-12-31T00:14:00.000Z', true],
+  ['p_cat_20261230_c100_018', 'scorpbrasil', "Novela de IA: deu ruim pro motoboy do Cabelo de Boneca", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/40f0fcab4e2a58f0f37f', '2026-12-31T00:13:00.000Z', true],
+  ['p_cat_20261230_c100_019', 'scorpbrasil', "Novela de IA: acabou a picanha do Cabelo de Boneca", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4892bd066a7d145598d8', '2026-12-31T00:12:00.000Z', true],
+  ['p_cat_20261230_c100_020', 'scorpbrasil', "Novela de IA: Cabelo de Boneca", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/9e96eda616fd151b9ba1', '2026-12-31T00:11:00.000Z', true],
+  ['p_cat_20261230_c100_021', 'scorpbrasil', "Novela de IA: Boquenilce foi comer pastel escondida", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/45c3dbb7946e7634e741', '2026-12-31T00:10:00.000Z', true],
+  ['p_cat_20261230_c100_022', 'scorpbrasil', "Caramelo esperando a lanchonete abrir", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/1e8b25f45962df2fb6d3', '2026-12-31T00:09:00.000Z'],
+  ['p_cat_20261230_c100_023', 'scorpmemes', "Engenheiros projetando o Onix", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/413ba4162065dd8c0a72', '2026-12-31T00:08:00.000Z', true],
+  ['p_cat_20261230_c100_024', 'scorpmemes', "Novela de IA: Boquenilce acordou morrendo no dia de trabalhar", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/487fa24633cb6281e78f', '2026-12-31T00:07:00.000Z', true],
+  ['p_cat_20261230_c100_025', 'scorpmemes', "Caramelo dançando: isso é normal?", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/def831708a4590dd7ba9', '2026-12-31T00:06:00.000Z', true],
+  ['p_cat_20261230_c100_026', 'scorpmemes', "Caramelo sem tempo pra explicar", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/919a4800ffc043d4b12b', '2026-12-31T00:05:00.000Z', true],
+  ['p_cat_20261230_c100_027', 'scorpmemes', "Papagaio manda os policiais irem pro WhatsApp", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ead386e997b779f28ca2', '2026-12-31T00:04:00.000Z', true],
+  ['p_cat_20261230_c100_028', 'scorpmemes', "Papagaio desmente as promessas do candidato", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/51a709a13b1db85c8508', '2026-12-31T00:03:00.000Z', true],
+  ['p_cat_20261230_c100_029', 'scorpmemes', "Que dança maluca é essa, caramelo?", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/af96aed5c3cca7aac0c7', '2026-12-31T00:02:00.000Z', true],
+  ['p_cat_20261230_c100_030', 'scorpmemes', "Caramelo pulou?", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/a018ea7ba459919bb9fb', '2026-12-31T00:01:00.000Z', true],
+  ['p_cat_20261230_c100_031', 'scorpmemes', "Peguei o gato", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/110065c898e989c144eb', '2026-12-31T00:00:00.000Z', true],
+  ['p_cat_20261230_c100_032', 'scorpmemes', "Gatinho liga para o açougueiro", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ec28938a35bf6337a68f', '2026-12-30T23:59:00.000Z', true],
+  ['p_cat_20261230_c100_033', 'scorpmemes', "Caramelo não deixa o catador trabalhar", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c7f822b4801f559854fa', '2026-12-30T23:58:00.000Z', true],
+  ['p_cat_20261230_c100_034', 'scorpmemes', "Invasão de privacidade da minha mulher", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/eab90ebd089f631c8ad0', '2026-12-30T23:57:00.000Z', true],
+  ['p_cat_20261230_c100_035', 'scorpmemes', "O patrão vendeu a chácara e o carroceiro se deu bem", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/493092e1153aa3e1d463', '2026-12-30T23:56:00.000Z', true],
+  ['p_cat_20261230_c100_036', 'scorpmemes', "Sono no culto", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/6311c47f347793fbe7cf', '2026-12-30T23:55:00.000Z', true],
+  ['p_cat_20261230_c100_037', 'scorpmemes', "Funcionário puxa-saco do patrão", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/264e504ad2a0aea6fa84', '2026-12-30T23:54:00.000Z', true],
+  ['p_cat_20261230_c100_038', 'scorpmemes', "Supervisor chato", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0001b829e57045cacee8', '2026-12-30T23:53:00.000Z', true],
+  ['p_cat_20261230_c100_039', 'scorpnoticias', "Lancha pega fogo no litoral de São Paulo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4c729c90e8772ce58244', '2026-12-30T23:52:00.000Z', true],
+  ['p_cat_20261230_c100_040', 'scorpnoticias', "Promoção de contrafilé gera tumulto em Santo André", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/9f3bf4bd9947812a22c3', '2026-12-30T23:51:00.000Z', true],
+  ['p_cat_20261230_c100_041', 'scorpnoticias', "Moraes nega dosimetria e mantém pena de Bolsonaro", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/6ea8e016969d0f7ebcb1', '2026-12-30T23:50:00.000Z', true],
+  ['p_cat_20261230_c100_042', 'scorpnoticias', "Falso entregador assalta motorista em São Paulo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/002023027f7ccd871c5e', '2026-12-30T23:49:00.000Z', true],
+  ['p_cat_20261230_c100_043', 'scorpnoticias', "Termômetro de rua marca 39 graus em São Paulo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/88ca7f3f7ac171d6abb7', '2026-12-30T23:48:00.000Z', true],
+  ['p_cat_20261230_c100_044', 'scorpnoticias', "Motorista sai com espada na mão após bater o carro", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/4822a1df47847b62dde9', '2026-12-30T23:47:00.000Z', true],
+  ['p_cat_20261230_c100_045', 'scorpnoticias', "Abordagem da PM em São Paulo viraliza e gera debate", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/2c2cdcabf88a6930824e', '2026-12-30T23:46:00.000Z', true],
+  ['p_cat_20261230_c100_046', 'scorpnoticias', "Abordado com violão, ele cantou com o policial", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/69233d6e91f3bc3b3032', '2026-12-30T23:45:00.000Z', true],
+  ['p_cat_20261230_c100_047', 'scorpnoticias', "Theo Becker entra na polêmica com Janones e Marina Ruy", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/91dc5f43c7aed64ad414', '2026-12-30T23:44:00.000Z', true],
+  ['p_cat_20261230_c100_048', 'scorpnoticias', "Virginia é surpreendida com buquê gigante", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/711384ad88490333d977', '2026-12-30T23:43:00.000Z', true],
+  ['p_cat_20261230_c100_049', 'scorpnoticias', "Comentário de Erika Hilton vira polêmica com Ana Castela", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/2fab782e35c859ebf2f3', '2026-12-30T23:42:00.000Z', true],
+  ['p_cat_20261230_c100_050', 'scorpnoticias', "Zeca Camargo vira DJ em bar de Fortaleza", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c58a85069e4c2f92acfc', '2026-12-30T23:41:00.000Z', true],
+  ['p_cat_20261230_c100_051', 'scorpnoticias', "Lula teria ignorado Trump em cúpula", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/fc1f2491abdcb839c14b', '2026-12-30T23:40:00.000Z', true],
+  ['p_cat_20261230_c100_052', 'scorpnoticias', "Confusão envolvendo Vini Jr. repercute", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/d41ef0a42865bc9f5b8a', '2026-12-30T23:39:00.000Z', true],
+  ['p_cat_20261230_c100_053', 'scorpesportes', "Dupla de skatistas nas montanhas", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/dd53dd527668d61996e6', '2026-12-30T23:38:00.000Z', true],
+  ['p_cat_20261230_c100_054', 'scorpgames', "Animação de grau de moto e caminhões", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/091965bbb98a217a27dc', '2026-12-30T23:37:00.000Z', true],
+  ['p_cat_20261230_c100_055', 'scorpgames', "Animação de fuga de moto na rua", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c788bb2042d64b67b8eb', '2026-12-30T23:36:00.000Z', true],
+  ['p_cat_20261230_c100_056', 'scorpmusica', "Marina Sena no palco do Rock in Rio", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/752b56e7acf55f71b578', '2026-12-30T23:35:00.000Z', true],
+  ['p_cat_20261230_c100_057', 'scorpmusica', "Marina Sena em cena de Mon Amour", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/817fb74ce750c8a0a113', '2026-12-30T23:34:00.000Z', true],
+  ['p_cat_20261230_c100_058', 'scorpmusica', "Ana Castela cantando de chapéu no palco", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0f565c0a25e058543335', '2026-12-30T23:33:00.000Z', true],
+  ['p_cat_20261230_c100_059', 'scorpmusica', "Matuê no palco com luz vermelha e fumaça", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/fc00fdcd50624dc6ad04', '2026-12-30T23:32:00.000Z', true],
+  ['p_cat_20261230_c100_060', 'scorpmusica', "Teto cantando no palco com luz verde", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ab84332609998a23e8e1', '2026-12-30T23:31:00.000Z', true],
+  ['p_cat_20261230_c100_061', 'scorpmusica', "Wiu e Teto no palco do festival", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c88ea4fba486f533704f', '2026-12-30T23:30:00.000Z', true],
+  ['p_cat_20261230_c100_062', 'scorpmusica', "Pabllo Vittar dançando de peruca loira", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/de0e3929f9ba85c9cb1e', '2026-12-30T23:29:00.000Z', true],
+  ['p_cat_20261230_c100_063', 'scorpmusica', "Anitta dançando Sal Grosso em Salvador", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ab8fe79bb38a03e97032', '2026-12-30T23:28:00.000Z', true],
+  ['p_cat_20261230_c100_064', 'scorpmusica', "Multidão dançando no show de Pedro Sampaio", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e25cff82ae3911d0f094', '2026-12-30T23:27:00.000Z', true],
+  ['p_cat_20261230_c100_065', 'scorpmusica', "Mari Fernandez cantando ao vivo no palco", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/324da72b7718f447476c', '2026-12-30T23:26:00.000Z', true],
+  ['p_cat_20261230_c100_066', 'scorpmusica', "João Gomes cantando na resenha com amigos", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/78713770d1c89399b62f', '2026-12-30T23:25:00.000Z', true],
+  ['p_cat_20261230_c100_067', 'scorpesportes', "Neymar comemora gol pelo Santos", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/277093bdeebb8bec4690', '2026-12-30T23:24:00.000Z', true],
+  ['p_cat_20261230_c100_068', 'scorpesportes', "Neymar comemora golaço no treino do Santos", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/2cf4a02232e2cb24282e', '2026-12-30T23:23:00.000Z', true],
+  ['p_cat_20261230_c100_069', 'scorpesportes', "Golaço de Barreal pelo Santos", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/89fa6e7a511cf4f94eb8', '2026-12-30T23:22:00.000Z', true],
+  ['p_cat_20261230_c100_070', 'scorpesportes', "Yuri Alberto amplia para o Corinthians", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0351834b963e6aa79d18', '2026-12-30T23:21:00.000Z', true],
+  ['p_cat_20261230_c100_071', 'scorpesportes', "Corinthians vence o Grêmio com gols na Arena", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0a7a3dc9d165c4530bac', '2026-12-30T23:20:00.000Z', true],
+  ['p_cat_20261230_c100_072', 'scorpesportes', "Arrascaeta reage a recados de fãs do Flamengo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/60afd8c4cc6eadf23988', '2026-12-30T23:19:00.000Z', true],
+  ['p_cat_20261230_c100_073', 'scorpesportes', "Santos vence o Vitória com atuação de Neymar", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/2eb533083a3711c24879', '2026-12-30T23:18:00.000Z', true],
+  ['p_cat_20261230_c100_074', 'scorpcinema', "Thiago Ventura solto no Texas", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/77ecac9b46524652f568', '2026-12-30T23:17:00.000Z', true],
+  ['p_cat_20261230_c100_075', 'scorpcinema', "Samuel L. Jackson tenta adivinhar gírias brasileiras", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/54f69175a08286c49077', '2026-12-30T23:16:00.000Z', true],
+  ['p_cat_20261230_c100_076', 'scorpcinema', "Dona Hermínia e o presente de amigo oculto", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/16d3ab0875db97d54a93', '2026-12-30T23:15:00.000Z', true],
+  ['p_cat_20261230_c100_077', 'scorpcinema', "Cena de Sr. e Sra. Smith no restaurante", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/9ac48a468a57f6c90d29', '2026-12-30T23:14:00.000Z', true],
+  ['p_cat_20261230_c100_078', 'scorpcinema', "Rio de Janeiro visto do alto no filme Rio", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/35d48500d51d2e78cb42', '2026-12-30T23:13:00.000Z', true],
+  ['p_cat_20261230_c100_079', 'scorpgames', "Free Fire: nova Evo Bisão chega ao jogo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/068a3d1fa7149f51d182', '2026-12-30T23:12:00.000Z', true],
+  ['p_cat_20261230_c100_080', 'scorpgames', "Dica do gelo Fortaleza no Free Fire", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/5f6d1d309716ab885f9d', '2026-12-30T23:11:00.000Z', true],
+  ['p_cat_20261230_c100_081', 'scorpgames', "Meme de Free Fire: perdi para iniciante", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/01570682fb6ef9b9d0e9', '2026-12-30T23:10:00.000Z', true],
+  ['p_cat_20261230_c100_082', 'scorpgames', "Gameplay de Free Fire no celular", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ba727e4cb5bf8fd898a2', '2026-12-30T23:09:00.000Z', true],
+  ['p_cat_20261230_c100_083', 'scorpculinaria', "Prato de polvo no MasterChef", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/45e9c0bf8e2d871fa42e', '2026-12-30T23:08:00.000Z', true],
+  ['p_cat_20261230_c100_084', 'scorpculinaria', "Macarrão com frutos do mar", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/37db3f9966786c23a853', '2026-12-30T23:07:00.000Z', true],
+  ['p_cat_20261230_c100_085', 'scorpculinaria', "Bobó de camarão cremoso", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/a57502b187dd085444df', '2026-12-30T23:06:00.000Z', true],
+  ['p_cat_20261230_c100_086', 'scorpculinaria', "Bolo de fubá fofinho saindo do forno", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/dc57a37da89abffa68a4', '2026-12-30T23:05:00.000Z', true],
+  ['p_cat_20261230_c100_087', 'scorpviagens', "Shakira é esperada na Praia de Copacabana", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/3f6a06b35a2f0a11340d', '2026-12-30T23:04:00.000Z', true],
+  ['p_cat_20261230_c100_088', 'scorpviagens', "Pantanal visto do alto: rio, barco e natureza", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/2e63b4f8af7ae20b1f57', '2026-12-30T23:03:00.000Z', true],
+  ['p_cat_20261230_c100_089', 'scorpviagens', "Alter do Chão: rio, barco e pôr do sol", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/f090b1b7df169ac6e518', '2026-12-30T23:02:00.000Z', true],
+  ['p_cat_20261230_c100_090', 'scorpviagens', "Maceió: praia de mar verde e coco de roda", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/3ace169f4185e70c1b34', '2026-12-30T23:01:00.000Z', true],
+  ['p_cat_20261230_c100_091', 'scorpnoticias', "Calor extremo: painel marca 42°C no Rio", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/aa2e5c140c5986792de9', '2026-12-30T23:00:00.000Z', true],
+  ['p_cat_20261230_c100_092', 'scorpnoticias', "Revoada de pássaros ocupa o céu no interior de SP", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/e790efd111e5e07b68ff', '2026-12-30T22:59:00.000Z', true],
+  ['p_cat_20261230_c100_093', 'scorpnoticias', "Bolo decorado no calor de Mato Grosso", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/04d33b633b6b469fb050', '2026-12-30T22:58:00.000Z', true],
+  ['p_cat_20261230_c100_094', 'scorpnoticias', "Fenômeno raro colore nuvem no Agreste de Pernambuco", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/b6b5c6d4f9e59156d7ef', '2026-12-30T22:57:00.000Z', true],
+  ['p_cat_20261230_c100_095', 'scorpnoticias', "Cachorrinha protege o brinquedo novo", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/c09019aae6cfe3882be5', '2026-12-30T22:56:00.000Z', true],
+  ['p_cat_20261230_c100_096', 'scorpbrasil', "BMW M de corrida sai da garagem", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/dac8c86c9f7a8db78175', '2026-12-30T22:55:00.000Z', true],
+  ['p_cat_20261230_c100_097', 'scorpbrasil', "BMW preto de frente com grade gigante", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/ab6dcce3b554fae9b193', '2026-12-30T22:54:00.000Z', true],
+  ['p_cat_20261230_c100_098', 'scorpbrasil', "BMW M2 verde-água de perto", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/51a969f7cdb44187befa', '2026-12-30T22:53:00.000Z', true],
+  ['p_cat_20261230_c100_099', 'scorpmemes', "Cachorrinhos pequenos em casa", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/0366eb06c94e2bb1e53d', '2026-12-30T22:52:00.000Z', true],
+  ['p_cat_20261230_c100_100', 'scorpmemes', "Tentando conversar com o dentista", 'https://scorp-teste-api.oneseek2.workers.dev/api/uploads/01db61a9bb8b434052c3', '2026-12-30T22:51:00.000Z', true],
+];
+const CATEGORY_SEED_BATCHES = [
+  ['categorySeed20261230', CATEGORY_SEED_POSTS],
+  ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
+  ['categorySeed20261230c', CATEGORY_SEED_POSTS_3],
+  ['categorySeed20261230d', CATEGORY_SEED_POSTS_4],
+  ['categorySeed20261230e', CATEGORY_SEED_POSTS_5],
+  ['categorySeed20261230f', CATEGORY_SEED_POSTS_6],
+  ['categorySeed20261230g', CATEGORY_SEED_POSTS_7],
+  ['categorySeed20261230h', CATEGORY_SEED_POSTS_8],
+  ['categorySeed20261230i', CATEGORY_SEED_POSTS_9],
+  ['categorySeed20261230j', CATEGORY_SEED_POSTS_10],
+  ['categorySeed20261230k', CATEGORY_SEED_POSTS_11],
+  ['categorySeed20261230l', CATEGORY_SEED_POSTS_12]];
+export function applyCategorySeedPosts(db,
+    batches = CATEGORY_SEED_BATCHES) {
   let changed = false;
-  for (const [flag, list] of [
-    ['categorySeed20261230', CATEGORY_SEED_POSTS],
-    ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
-    ['categorySeed20261230c', CATEGORY_SEED_POSTS_3],
-    ['categorySeed20261230d', CATEGORY_SEED_POSTS_4],
-    ['categorySeed20261230e', CATEGORY_SEED_POSTS_5],
-    ['categorySeed20261230f', CATEGORY_SEED_POSTS_6],
-    ['categorySeed20261230g', CATEGORY_SEED_POSTS_7],
-    ['categorySeed20261230h', CATEGORY_SEED_POSTS_8],
-    ['categorySeed20261230i', CATEGORY_SEED_POSTS_9],
-    ['categorySeed20261230j', CATEGORY_SEED_POSTS_10],
-    ['categorySeed20261230k', CATEGORY_SEED_POSTS_11]]) {
+  for (const [flag, list] of batches) {
   if (db[flag]) continue;
   db.state.posts = db.state.posts || [];
   const have = new Set(db.state.posts.map(x => x && x.id));
-  for (const [id, handle, content, url, createdAt]
+  for (const [id, handle, content, url, createdAt, shortsOnly]
        of list) {
     if (have.has(id)) continue;
     const author = (db.accounts || []).find(a =>
@@ -1615,6 +1733,7 @@ function applyCategorySeedPosts(db) {
       a.officialScorp === true);
     if (!author) continue;
     const post = { id, authorId: author.id, content,
+      shortsOnly: shortsOnly === true,
       media: [{ type: 'video', url }], replyPolicy: 'todos',
       createdAt, likesCount: 0, repostsCount: 0,
       bookmarksCount: 0, viewsCount: 0, likedByUserIds: [],
@@ -2243,17 +2362,21 @@ export class ScorpState {
       out.categoryFeed = !!out.category && !post.replyToId &&
         (post.categoryFeed === true || !!derived);
       out.sourceCredit = cleanSourceCredit(post.sourceCredit);
+      // v58: preservado no state/detalhe/share p/ o cliente tirar
+      // do feed/Explorar/perfil e manter so nos Curtos.
+      out.shortsOnly = post.shortsOnly === true && !post.replyToId;
     } else {
       out.category = null; out.categoryFeed = false;
-      out.sourceCredit = null;
+      out.sourceCredit = null; out.shortsOnly = false;
     }
     if (Array.isArray(post.comments))
       out.comments = post.comments.map(cm => {
         if (!cm || typeof cm !== 'object' ||
             !('category' in cm || 'categoryFeed' in cm ||
-              'sourceCredit' in cm)) return cm;
+              'sourceCredit' in cm || 'shortsOnly' in cm)) return cm;
         const c = { ...cm };
         delete c.category; delete c.categoryFeed; delete c.sourceCredit;
+        delete c.shortsOnly;
         return c;
       });
     // v47: um nome so p/ citacao nos dois clientes (site usa
@@ -2728,7 +2851,7 @@ export class ScorpState {
                   if (!known.has(cm.id)) {
                     // v44: comentario nao carrega categoria.
                     delete cm.category; delete cm.categoryFeed;
-                    delete cm.sourceCredit;
+                    delete cm.sourceCredit; delete cm.shortsOnly;
                     this.attachScorpVideoLink(cm, myId,
                       id => map.get(id) ||
                         (s.posts || []).find(x => x && x.id === id));
@@ -3181,7 +3304,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 57, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 58, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v57 (dono 30/12): link limpo scorpx.pages.dev/p/<id>
          colado em qualquer lugar (Telegram/WhatsApp/...) vira
@@ -3243,6 +3366,7 @@ export class ScorpState {
             .slice(0, 1000),
           createdAt: post.createdAt || null,
           categoryFeed: category,
+          shortsOnly: view.shortsOnly === true,
           author: category || !author ? null : {
             name: String(author.name || author.username || '')
               .slice(0, 80),
