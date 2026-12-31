@@ -7160,26 +7160,7 @@ export class ScorpState {
     this.lastPersistAt = null;
     // Carrega do storage antes de atender qualquer requisição.
     ctx.blockConcurrencyWhile(async () => {
-      try {
-        // v126: db fatiado (db2:meta + db2:<n>); legado 'db' de reserva.
-        const meta = await ctx.storage.get('db2:meta');
-        if (meta && meta.parts > 0) {
-          const keys = Array.from({length: meta.parts}, (_, i) => 'db2:' + i);
-          const found = await ctx.storage.get(keys);
-          let json = '';
-          for (const k of keys) { const part = found.get(k);
-            if (typeof part !== 'string') throw new Error('db fatiado: parte ausente');
-            json += part; }
-          this.db = JSON.parse(json); this.dbBytes = json.length;
-        } else {
-          const stored = await ctx.storage.get('db');
-          this.db = (stored && typeof stored === 'object') ? stored : freshDb();
-        }
-      } catch (e) {
-        this.persistError = String(e?.message || e);
-        console.error('persistência falhou ao carregar:', this.persistError);
-        this.db = freshDb();
-      }
+      await this.loadDb();
       try { this.normalizeDb(); } catch (e) {
         this.persistError = 'normalize: ' + String(e?.message || e);
         console.error('normalizeDb falhou:', this.persistError); }
@@ -7194,6 +7175,56 @@ export class ScorpState {
       // seed grande); proxima escrita persiste. Seed reaplica
       // idempotente se reiniciar antes.
     });
+  }
+
+  /* v133: se a carga do db falhar (ex.: quota de linhas do DO
+     estourada pelo cleanup), NUNCA salvar o freshDb por cima do
+     db guardado. Health responde, resto 503, e a carga e
+     tentada de novo (throttle 30s / alarm) ate recuperar. */
+  async loadDb() {
+    try {
+      // v126: db fatiado (db2:meta + db2:<n>); legado 'db' de reserva.
+      const meta = await this.ctx.storage.get('db2:meta');
+      if (meta && meta.parts > 0) {
+        const keys = Array.from({length: meta.parts}, (_, i) => 'db2:' + i);
+        const found = await this.ctx.storage.get(keys);
+        let json = '';
+        for (const k of keys) { const part = found.get(k);
+          if (typeof part !== 'string') throw new Error('db fatiado: parte ausente');
+          json += part; }
+        this.db = JSON.parse(json); this.dbBytes = json.length;
+      } else {
+        const stored = await this.ctx.storage.get('db');
+        this.db = (stored && typeof stored === 'object') ? stored : freshDb();
+      }
+      this.dbLoadFailed = false;
+      return true;
+    } catch (e) {
+      this.persistError = String(e?.message || e);
+      console.error('persistência falhou ao carregar:', this.persistError);
+      this.dbLoadFailed = true;
+      this._lastLoadRetry = Date.now();
+      if (!this.db) this.db = freshDb();
+      return false;
+    }
+  }
+  async retryLoadDb(force = false) {
+    if (!this.dbLoadFailed) return true;
+    const now = Date.now();
+    if (!force && now - (this._lastLoadRetry || 0) < 30000) return false;
+    this._lastLoadRetry = now;
+    if (!await this.loadDb()) return false;
+    this._seedCache = null; this._seedById = null;
+    this.roomsData = null; this.roomsLoading = null;
+    this.roomMsgs = new Map();
+    try { this.normalizeDb(); } catch (e) {
+      this.persistError = 'normalize: ' + String(e?.message || e); }
+    try { await this.ensureRooms(); } catch (e) {
+      console.error('salas nao carregaram:', String(e?.message || e)); }
+    if (!this.persistError?.startsWith('normalize:'))
+      this.persistError = null;
+    await this.scheduleCleanup();
+    return true;
   }
 
   seedPosts() {
@@ -7329,6 +7360,9 @@ export class ScorpState {
     }
   }
   async alarm() {
+    if (this.dbLoadFailed && !await this.retryLoadDb(true)) {
+      await this.scheduleCleanup(60000); return;
+    }
     const remaining = await this.cleanupOrphanUploadsStep();
     if (remaining > 0) await this.scheduleCleanup(5000);
   }
@@ -7370,6 +7404,7 @@ export class ScorpState {
   }
 
   async save({ bump = true } = {}) {
+    if (this.dbLoadFailed) return; // v133: nao sobrescrever db guardado
     if (bump) {
       const prev = Date.parse(this.db.updatedAt || '') || 0;
       this.db.updatedAt = new Date(Math.max(Date.now(), prev + 1)).toISOString();
@@ -7502,6 +7537,7 @@ export class ScorpState {
     return this.roomsData;
   }
   async saveRooms() {
+    if (this.dbLoadFailed) return;
     try {
       await this.ctx.storage.put('rooms', this.roomsData);
       this.lastPersistAt = new Date().toISOString();
@@ -7534,6 +7570,7 @@ export class ScorpState {
     return msgs;
   }
   async saveRoomMsgs(roomId) {
+    if (this.dbLoadFailed) return;
     let msgs = this.roomMsgs.get(roomId) || [];
     if (msgs.length > ROOM_MSG_CAP) msgs = msgs.slice(-ROOM_MSG_CAP);
     while (msgs.length > 1 && JSON.stringify(msgs).length > ROOM_MSG_MAX_CHARS)
@@ -8858,9 +8895,10 @@ export class ScorpState {
   }
 
   async fetch(req) {
-    const db = this.db;
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
+    if (this.dbLoadFailed) await this.retryLoadDb();
+    const db = this.db;
     const send = (code, obj, extra = {}) => new Response(obj === null ? null : JSON.stringify(obj), {
       status: code,
       headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': corsOrigin(req), 'Vary': 'Origin',
@@ -8871,6 +8909,8 @@ export class ScorpState {
         'X-DB-Epoch': DB_EPOCH, 'Cache-Control': 'no-store', ...extra },
     });
     if (req.method === 'OPTIONS') return send(204, null);
+    if (this.dbLoadFailed && path !== '/api/health')
+      return send(503, { error: 'Banco temporariamente indisponível. Tente de novo em instantes.', code: 'db_load_failed' });
     const raw = new Uint8Array(await req.arrayBuffer());
     if (raw.length > MAX_BODY)
       return send(413, { error: 'Arquivo ou dados maiores que o limite do servidor de teste (25 MB).' });
@@ -8889,7 +8929,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 132, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null,
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 133, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null,
           ...(url.searchParams.get('dbSizes') ? { topUploads: Object.entries(db.uploads||{})
             .map(([id,u])=>({id,type:u.type,size:u.size,room:!!u.roomId}))
             .sort((a,b)=>b.size-a.size).slice(0,15),
