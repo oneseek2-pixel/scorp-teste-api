@@ -4521,6 +4521,32 @@ const CATEGORY_SEED_POSTS_41 = [
   ['p_cat_20261231_k2489', 'scorpbrasil', "Com Só de olhar dá para saber que esse petit", 'gh:videos-5000-e/7068264930021051653', '2026-12-31T14:39:00.000Z', true, true],
   ['p_cat_20261231_k2490', 'scorpbrasil', "This isn’t just a dive. It’s history! accomplished th", 'gh:videos-5000-e/7668521423576517902', '2026-12-31T14:38:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 23 shortsOnly.
+const CATEGORY_SEED_POSTS_42 = [
+  ['p_cat_20261231_k2491', 'scorpmemes', "“Só acredito vendo!”O povo vendo: NÃO ACREDITO!", 'gh:videos-5000-e/7071437418477505797', '2026-12-31T15:39:00.000Z', true, true],
+  ['p_cat_20261231_k2492', 'scorpculinaria', "Good morning, tá melhor que meu despertador", 'gh:videos-5000-e/7428017148921990406', '2026-12-31T15:38:00.000Z', true, true],
+  ['p_cat_20261231_k2493', 'scorpbrasil', "A cara é feia mas o coração é lindo", 'gh:videos-5000-e/7527752322600946950', '2026-12-31T15:37:00.000Z', true, true],
+  ['p_cat_20261231_k2494', 'scorpmemes', "Já já começa em@", 'gh:videos-5000-e/7579366815827037458', '2026-12-31T15:36:00.000Z', true, true],
+  ['p_cat_20261231_k2495', 'scorpbrasil', "Cristo Vive! Feliz Páscoa", 'gh:videos-5000-e/7625292265128299796', '2026-12-31T15:35:00.000Z', true, true],
+  ['p_cat_20261231_k2496', 'scorpbrasil', "porque eles fazem isso com a gente", 'gh:videos-5000-e/7628710431300816149', '2026-12-31T15:34:00.000Z', true, true],
+  ['p_cat_20261231_k2497', 'scorpmemes', "kakakakakakakakaka", 'gh:videos-5000-e/7636964765155216641', '2026-12-31T15:33:00.000Z', true, true],
+  ['p_cat_20261231_k2498', 'scorpmemes', "principalmente se for atendimento ao público kk", 'gh:videos-5000-e/7663520908992154901', '2026-12-31T15:32:00.000Z', true, true],
+  ['p_cat_20261231_k2499', 'scorpbrasil', "fim das férias me encontro destruído n to pronto pra voltar pra escol", 'gh:videos-5000-e/7665430658986102037', '2026-12-31T15:31:00.000Z', true, true],
+  ['p_cat_20261231_k2500', 'scorpbrasil', "Marque seu Irmao preguiçoso nesse video kkkkkkkkkkk", 'gh:videos-5000-e/7689494199577758983', '2026-12-31T15:30:00.000Z', true, true],
+  ['p_cat_20261231_k2501', 'scorpmemes', "Mano eles SEMPRE contam e sempre termina desse jeito", 'gh:videos-5000-e/7692202509213027602', '2026-12-31T15:29:00.000Z', true, true],
+  ['p_cat_20261231_k2502', 'scorpculinaria', "Nível hard! Duvido você acertar qual o bolo e qual o tênis?", 'gh:videos-5000-e/7695090806553709845', '2026-12-31T15:28:00.000Z', true, true],
+  ['p_cat_20261231_k2503', 'scorpmemes', "juro eu fico até mal", 'gh:videos-5000-e/7696643120259190024', '2026-12-31T15:27:00.000Z', true, true],
+  ['p_cat_20261231_k2504', 'scorpmemes', "novo hair", 'gh:videos-5000-e/7717884667239615765', '2026-12-31T15:26:00.000Z', true, true],
+  ['p_cat_20261231_k2505', 'scorpmemes', "Quem aí já aprendeu a dança do verão?", 'gh:videos-5000-e/7718476707992227092', '2026-12-31T15:25:00.000Z', true, true],
+  ['p_cat_20261231_k2506', 'scorppodcasts', "Luquet4 já chegou a ganhar 20 mil reais por dia na kick!!", 'gh:videos-5000-e/7722220349965815041', '2026-12-31T15:24:00.000Z', true, true],
+  ['p_cat_20261231_k2507', 'scorppodcasts', "Luquet4 está em um grupo da kings que tem o número do Piqué?!", 'gh:videos-5000-e/7722262862722321684', '2026-12-31T15:23:00.000Z', true, true],
+  ['p_cat_20261231_k2508', 'scorpmusica', "Esse viu kkkk", 'gh:videos-5000-e/7725178179836497170', '2026-12-31T15:22:00.000Z', true, true],
+  ['p_cat_20261231_k2509', 'scorpbrasil', "Uma paulista em… “Em Busca do Sol”! ️ Nos dias ensolarados, nos dia", 'gh:videos-5000-e/7423884617435876613', '2026-12-31T15:21:00.000Z', true, true],
+  ['p_cat_20261231_k2510', 'scorpmemes', "Dá pra processar todo mundo", 'gh:videos-5000-e/7715900398120209682', '2026-12-31T15:20:00.000Z', true, true],
+  ['p_cat_20261231_k2511', 'scorpbrasil', "A reação da moça com o Coriolano Ferraz KKKKKK", 'gh:videos-5000-e/7711787178036153618', '2026-12-31T15:19:00.000Z', true, true],
+  ['p_cat_20261231_k2512', 'scorpbrasil', "O que são aqueles espasmos quando estamos indo dormir?", 'gh:videos-5000-e/7636048156043545874', '2026-12-31T15:18:00.000Z', true, true],
+  ['p_cat_20261231_k2513', 'scorpbrasil', "Every other toy never stood a chance Bruce is notorious for destro", 'gh:videos-5000-e/7680988341873020190', '2026-12-31T15:17:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -4563,6 +4589,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_39', CATEGORY_SEED_POSTS_39],
   ['categorySeed5000_40', CATEGORY_SEED_POSTS_40],
   ['categorySeed5000_41', CATEGORY_SEED_POSTS_41],
+  ['categorySeed5000_42', CATEGORY_SEED_POSTS_42],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -6339,7 +6366,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 100, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 101, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
