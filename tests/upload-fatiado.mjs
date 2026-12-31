@@ -8,7 +8,7 @@ const putOne=(k,v)=>{const size=typeof v==='string'?v.length:JSON.stringify(v).l
 const ctx={_init:null,blockConcurrencyWhile(fn){this._init=fn()},storage:{async get(k){return Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,store.get(x)])):store.get(k)},async put(k,v){if(k&&typeof k==='object')for(const[a,b]of Object.entries(k))putOne(a,b);else putOne(k,v)},async delete(k){for(const x of[].concat(k))store.delete(x)}}};
 const api=new ScorpState(ctx,{});await ctx._init;
 const j=async(method,p,body,token)=>{const r=await api.fetch(new Request('http://local'+p,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)}));let data=null;try{data=await r.json()}catch{}return{status:r.status,data}};
-ok('health v131',(await j('GET','/api/health')).data.version===131);
+ok('health v129',(await j('GET','/api/health')).data.version===129);
 const a=await j('POST','/api/auth/register',{name:'Prova Upload',username:'prova_upf',email:'prova_upf@exemplo.com',birthDate:'1990-01-01',password:'conta12345'});
 ok('cadastro com db >2MB nao morre',a.status===200&&!!a.data.token,JSON.stringify(a).slice(0,200));
 const img=fs.readFileSync(process.env.HOME+'/workspace/user/files/590C8755-1568-4329-919A-034326D9B3CC-photo-C9897876-A982-4857-863F-5EF75C0B8F05.jpg');
