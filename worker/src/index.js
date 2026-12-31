@@ -2632,13 +2632,17 @@ export class ScorpState {
     const pairs = [['likedByUserIds','likesCount','likedByMe'],
       ['dislikedByUserIds','dislikesCount','dislikedByMe'],
       ['repostedByUserIds','repostsCount','repostedByMe'],
-      ['bookmarkedByUserIds','bookmarksCount','bookmarkedByMe'],
-      ['viewedByUserIds','viewsCount',null]];
+      ['bookmarkedByUserIds','bookmarksCount','bookmarkedByMe']];
     for (const [f, count, flag] of pairs) {
       const a = arr(f);
       if (a) { out[count] = a.length;
         if (flag) out[flag] = !!myId && a.includes(myId); }
     }
+    // v62: visualizacoes = contas unicas + sessoes anonimas
+    // unicas; sessoes nunca vazam no state.
+    out.viewsCount = new Set([...(arr('viewedByUserIds') || []),
+      ...(arr('viewSessionIds') || [])]).size;
+    delete out.viewSessionIds;
     if (Array.isArray(post.comments))
       out.repliesCount = post.comments.length;
     return out;
@@ -3082,7 +3086,11 @@ export class ScorpState {
                 if (applied) set.add(myId); else set.delete(myId);
               }
               next[f] = [...set];
-              next[count] = next[f].length;
+              next[count] = f === 'viewedByUserIds'
+                ? new Set([...next[f],
+                    ...(Array.isArray(prev.viewSessionIds)
+                      ? prev.viewSessionIds : [])]).size
+                : next[f].length;
             }
             /* Campos legados acompanham o contador derivado,
                nunca o snapshot velho. */
@@ -3557,8 +3565,48 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 61, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 62, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
+      /* v62: visualizacao conta 1x por conta logada ou sessao
+         anonima (cliente manda post >=50% na tela por 800ms).
+         Autor nao conta o proprio; prova nao conta; so post
+         visivel p/ quem pede. */
+      if (path === '/api/posts/views' && req.method === 'POST') {
+        if (this.rateLimited('views:' + clientIp(req), 240, 60 * 1000))
+          return send(429, { ok: false, error: 'Muitos pedidos seguidos.' });
+        const ids = [...new Set((Array.isArray(body.ids) ? body.ids : [])
+          .filter(x => typeof x === 'string').slice(0, 50))];
+        const sess = String(body.sessionId || '');
+        if (!me && !/^[A-Za-z0-9_-]{8,80}$/.test(sess))
+          return send(400, { ok: false, error: 'Sessão inválida.' });
+        const meDisposable = !!me && isDisposableHandle(me.username);
+        const sessKey = me ? null : 's:' + (await sha256Hex(sess)).slice(0, 32);
+        const views = {}; let changed = false;
+        for (const id of ids) {
+          const post = (db.state.posts || []).find(x => x && x.id === id);
+          if (!post || post.deleted ||
+              (db.state.deletedPostIds || []).includes(id) ||
+              !this.canSeePost(post, me ? me.id : '')) continue;
+          if (!meDisposable && post.authorId !== (me && me.id)) {
+            if (me) {
+              post.viewedByUserIds = Array.isArray(post.viewedByUserIds)
+                ? post.viewedByUserIds : [];
+              if (!post.viewedByUserIds.includes(me.id)) {
+                post.viewedByUserIds.push(me.id); changed = true; }
+            } else {
+              post.viewSessionIds = Array.isArray(post.viewSessionIds)
+                ? post.viewSessionIds : [];
+              if (!post.viewSessionIds.includes(sessKey)) {
+                post.viewSessionIds.push(sessKey); changed = true; }
+            }
+          }
+          post.viewsCount = new Set([...(post.viewedByUserIds || []),
+            ...(post.viewSessionIds || [])]).size;
+          views[id] = post.viewsCount;
+        }
+        if (changed) await this.save({ bump: false });
+        return send(200, { ok: true, views });
+      }
       /* v57 (dono 30/12): link limpo scorpx.pages.dev/p/<id>
          colado em qualquer lugar (Telegram/WhatsApp/...) vira
          preview de video com icone da Scorp, igual link de
