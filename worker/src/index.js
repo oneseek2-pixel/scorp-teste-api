@@ -6751,6 +6751,16 @@ const CATEGORY_SEED_POSTS_63 = [
   ['p_cat_20261231_k4653', 'scorpbrasil', "Aroldo segue tentando se aproximar do Peixe…", 'gh:videos-5000-j/7719673875465784577', '2026-12-31T18:21:00.000Z', true, true],
   ['p_cat_20261231_k4654', 'scorpbrasil', "Parece que o natal chegou mais cedo pra ele KKKKKK", 'gh:videos-5000-j/7714319774662135060', '2026-12-31T18:20:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 7 shortsOnly.
+const CATEGORY_SEED_POSTS_64 = [
+  ['p_cat_20261231_k4655', 'scorpbrasil', "Taylor Swift engoliu inseto durante show na Inglaterra", 'gh:videos-5000-j/7384461344193531142', '2026-12-31T20:06:00.000Z', true, true],
+  ['p_cat_20261231_k4656', 'scorpmemes', "Eu tô começando achar que nasci dia 1 de abril", 'gh:videos-5000-j/7639035002386222357', '2026-12-31T20:05:00.000Z', true, true],
+  ['p_cat_20261231_k4657', 'scorpesportes', "DODGE DAKOTA R/T V8 X RAM DAKOTA DIESEL: QUEM GANHA NO 0 A 1.000 M NO", 'gh:videos-5000-j/7709969597406924033', '2026-12-31T20:04:00.000Z', true, true],
+  ['p_cat_20261231_k4658', 'scorpmemes', "gatitosmoggitos", 'gh:videos-5000-j/7713743305577680136', '2026-12-31T20:03:00.000Z', true, true],
+  ['p_cat_20261231_k4659', 'scorpbrasil', "ELE É O MOMENTO! Samuel L. Jackson levou o público à loucura durant", 'gh:videos-5000-j/7715977576526695700', '2026-12-31T20:02:00.000Z', true, true],
+  ['p_cat_20261231_k4660', 'scorppodcasts', "não teve muito o que inventar não… ‍↔", 'gh:videos-5000-j/7718464245293239573', '2026-12-31T20:01:00.000Z', true, true],
+  ['p_cat_20261231_k4661', 'scorpmusica', "Lancei o desafio do TRAVA-LÍNGUA do LÁ ELE em 2x na RESENHA DOS AMIGO", 'gh:videos-5000-j/7720406114730298632', '2026-12-31T20:00:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -6815,6 +6825,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_61', CATEGORY_SEED_POSTS_61],
   ['categorySeed5000_62', CATEGORY_SEED_POSTS_62],
   ['categorySeed5000_63', CATEGORY_SEED_POSTS_63],
+  ['categorySeed5000_64', CATEGORY_SEED_POSTS_64],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -8591,7 +8602,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 122, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 123, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
