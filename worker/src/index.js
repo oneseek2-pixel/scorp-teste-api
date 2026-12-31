@@ -5404,6 +5404,55 @@ const CATEGORY_SEED_POSTS_52 = [
   ['p_cat_20261231_k3339', 'scorpesportes', "Bora pra 14h de voo, meu zagueiro!", 'gh:videos-5000-g/7716620978280811783', '2026-12-31T15:00:00.000Z', true, true],
   ['p_cat_20261231_k3340', 'scorpesportes', "O HAZARD DRIBLAVA MAIS QUE O NEYMAR?? O belga no auge era apelação", 'gh:videos-5000-g/7723654967411608838', '2026-12-31T14:59:00.000Z', true, true],
 ];
+// v82+ meta 5000 (31/12): 46 shortsOnly.
+const CATEGORY_SEED_POSTS_53 = [
+  ['p_cat_20261231_k3341', 'scorpmemes', "Fogo na Babilônia", 'gh:videos-5000-g/7007174934686485765', '2026-12-31T17:47:00.000Z', true, true],
+  ['p_cat_20261231_k3342', 'scorpmemes', "•• APELIDOS parte 2", 'gh:videos-5000-g/7358912476898987265', '2026-12-31T17:46:00.000Z', true, true],
+  ['p_cat_20261231_k3343', 'scorpmemes', "assim mor? kkkkkkk", 'gh:videos-5000-g/7489854259631230214', '2026-12-31T17:45:00.000Z', true, true],
+  ['p_cat_20261231_k3344', 'scorpviagens', "minha mae no seu dia menos desconfiada", 'gh:videos-5000-g/7538587016225737990', '2026-12-31T17:44:00.000Z', true, true],
+  ['p_cat_20261231_k3345', 'scorpbrasil', "Como pode né", 'gh:videos-5000-g/7597922611988827399', '2026-12-31T17:43:00.000Z', true, true],
+  ['p_cat_20261231_k3346', 'scorpmemes', "bati minha meta", 'gh:videos-5000-g/7630616966197185812', '2026-12-31T17:42:00.000Z', true, true],
+  ['p_cat_20261231_k3347', 'scorpmemes', "namora aí", 'gh:videos-5000-g/7633533605607722261', '2026-12-31T17:41:00.000Z', true, true],
+  ['p_cat_20261231_k3348', 'scorpbrasil', "se não souber fazer essa conta é porque você é betinha", 'gh:videos-5000-g/7639856362436005140', '2026-12-31T17:40:00.000Z', true, true],
+  ['p_cat_20261231_k3349', 'scorpesportes', "Como formar Aura pra encarar um dia de treino de pernas", 'gh:videos-5000-g/7657929342575496466', '2026-12-31T17:39:00.000Z', true, true],
+  ['p_cat_20261231_k3350', 'scorpculinaria', "Mordidaço hoje às 19 hrs", 'gh:videos-5000-g/7658335681185533204', '2026-12-31T17:38:00.000Z', true, true],
+  ['p_cat_20261231_k3351', 'scorpgames', "Um grande dia", 'gh:videos-5000-g/7665893770075868417', '2026-12-31T17:37:00.000Z', true, true],
+  ['p_cat_20261231_k3352', 'scorpbrasil', "Você também tem uma conta antiga? JURO e o pior é que NUNCA consig", 'gh:videos-5000-g/7671785286178753810', '2026-12-31T17:36:00.000Z', true, true],
+  ['p_cat_20261231_k3353', 'scorpbrasil', "Quando o boy pede uma foto sua sem nada", 'gh:videos-5000-g/7678416488646200596', '2026-12-31T17:35:00.000Z', true, true],
+  ['p_cat_20261231_k3354', 'scorpbrasil', "apaga a luz por favor", 'gh:videos-5000-g/7682811357938437396', '2026-12-31T17:34:00.000Z', true, true],
+  ['p_cat_20261231_k3355', 'scorpmemes', "nossa batia um ciúme… ib: Ericka", 'gh:videos-5000-g/7717434364916747538', '2026-12-31T17:33:00.000Z', true, true],
+  ['p_cat_20261231_k3356', 'scorpesportes', "40'/2ºT Após tentativa de Sanabria pela esquerda, a bola sobra para", 'gh:videos-5000-g/7713404775957548295', '2026-12-31T17:32:00.000Z', true, true],
+  ['p_cat_20261231_k3357', 'scorpesportes', "Dança do tetracampeão e 46 vezes campeão pernambucano!", 'gh:videos-5000-g/7615223354236161287', '2026-12-31T17:31:00.000Z', true, true],
+  ['p_cat_20261231_k3358', 'scorpesportes', "KAUAN JESUS TE CONVOCA! Nosso goleiro conta com o apoio do povo do In", 'gh:videos-5000-g/7711160652898766088', '2026-12-31T17:30:00.000Z', true, true],
+  ['p_cat_20261231_k3359', 'scorpesportes', "Classic mistake", 'gh:videos-5000-g/7715873433682218270', '2026-12-31T17:29:00.000Z', true, true],
+  ['p_cat_20261231_k3360', 'scorpesportes', "Hahahahahahaha pelo sport tudo!", 'gh:videos-5000-g/7645910111550000401', '2026-12-31T17:28:00.000Z', true, true],
+  ['p_cat_20261231_k3361', 'scorpesportes', "Quem aí sente saudade desse trio em campo?", 'gh:videos-5000-g/7719282905817648402', '2026-12-31T17:27:00.000Z', true, true],
+  ['p_cat_20261231_k3362', 'scorpesportes', "QUE ISSO, FRED! O apresentador tentou fazer história no Pacaembu,", 'gh:videos-5000-g/7724085270169062662', '2026-12-31T17:26:00.000Z', true, true],
+  ['p_cat_20261231_k3363', 'scorpesportes', "Hoje é decisão e o pré-jogo da vem muuuito especial! São QUATR", 'gh:videos-5000-g/7696588215532408072', '2026-12-31T17:25:00.000Z', true, true],
+  ['p_cat_20261231_k3364', 'scorpesportes', "OUT NOW! link in bio RAÍZ Y SAL", 'gh:videos-5000-g/7524009625927126286', '2026-12-31T17:24:00.000Z', true, true],
+  ['p_cat_20261231_k3365', 'scorpesportes', "Hoje é dia de ilha lotadaaaaaaa", 'gh:videos-5000-g/7697356797182627080', '2026-12-31T17:23:00.000Z', true, true],
+  ['p_cat_20261231_k3366', 'scorpesportes', "O NEY NÃO PERDOA NINGUÉM! O vídeo é antigo mas é bom demais! Nem o", 'gh:videos-5000-g/7724122329462115636', '2026-12-31T17:22:00.000Z', true, true],
+  ['p_cat_20261231_k3367', 'scorpesportes', "Teahupo’o series, it was a good time", 'gh:videos-5000-g/7400523937165282606', '2026-12-31T17:21:00.000Z', true, true],
+  ['p_cat_20261231_k3368', 'scorpesportes', "Kyoji wants his shot at the champ", 'gh:videos-5000-g/7710709277870001438', '2026-12-31T17:20:00.000Z', true, true],
+  ['p_cat_20261231_k3369', 'scorpesportes', "BRAAAAAAABO", 'gh:videos-5000-g/7694439387714669855', '2026-12-31T17:19:00.000Z', true, true],
+  ['p_cat_20261231_k3370', 'scorpesportes', "Heel kick", 'gh:videos-5000-g/7708212726069202207', '2026-12-31T17:18:00.000Z', true, true],
+  ['p_cat_20261231_k3371', 'scorpesportes', "Chegamos no Estádio Jornalista Edgar Proença Társis Santana E", 'gh:videos-5000-g/7666958361136467220', '2026-12-31T17:17:00.000Z', true, true],
+  ['p_cat_20261231_k3372', 'scorpesportes', "Wellington Rato de volta ao São Paulo? O jogador foi questionado sobr", 'gh:videos-5000-g/7724081192093453576', '2026-12-31T17:16:00.000Z', true, true],
+  ['p_cat_20261231_k3373', 'scorpesportes', "The Baddest", 'gh:videos-5000-g/7718654760630357279', '2026-12-31T17:15:00.000Z', true, true],
+  ['p_cat_20261231_k3374', 'scorpesportes', "GOOOOOOOOOLLL Sanabria aproveita vacilo da zaga adversária e abre o p", 'gh:videos-5000-g/7714875722719841544', '2026-12-31T17:14:00.000Z', true, true],
+  ['p_cat_20261231_k3375', 'scorpesportes', "O DEYVERSON PASSOU BATIDO! Ronaldo Angelim segue com muita qualida", 'gh:videos-5000-g/7724145647661747508', '2026-12-31T17:13:00.000Z', true, true],
+  ['p_cat_20261231_k3376', 'scorpesportes', "Absolute gold from this lot", 'gh:videos-5000-g/7688872859988446494', '2026-12-31T17:12:00.000Z', true, true],
+  ['p_cat_20261231_k3377', 'scorpesportes', "Primeiro jogo como titular do time principal, primeira partida no bei", 'gh:videos-5000-g/7700650802284629266', '2026-12-31T17:11:00.000Z', true, true],
+  ['p_cat_20261231_k3378', 'scorpesportes', "Gabriel Medina everybody", 'gh:videos-5000-g/7704196786155425054', '2026-12-31T17:10:00.000Z', true, true],
+  ['p_cat_20261231_k3379', 'scorpesportes', "Heavy hands from Chokheli early", 'gh:videos-5000-g/7715904629527055630', '2026-12-31T17:09:00.000Z', true, true],
+  ['p_cat_20261231_k3380', 'scorpesportes', "4x world champion???", 'gh:videos-5000-g/7721080384376655118', '2026-12-31T17:08:00.000Z', true, true],
+  ['p_cat_20261231_k3381', 'scorpesportes', "Georginho do CÉU", 'gh:videos-5000-g/7439953236527762743', '2026-12-31T17:07:00.000Z', true, true],
+  ['p_cat_20261231_k3382', 'scorpesportes', "HAHAHAHAHHA ESSE DIA AQUI FOI FOD Nessa época tava todo mundo p", 'gh:videos-5000-g/7723717737289174293', '2026-12-31T17:06:00.000Z', true, true],
+  ['p_cat_20261231_k3383', 'scorpesportes', "Filipe Toledo, ladies and gents", 'gh:videos-5000-g/7683304540891860254', '2026-12-31T17:05:00.000Z', true, true],
+  ['p_cat_20261231_k3384', 'scorpesportes', "1, 2, 3, 4 : / EC Vitória", 'gh:videos-5000-g/7694120133614259463', '2026-12-31T17:04:00.000Z', true, true],
+  ['p_cat_20261231_k3385', 'scorpesportes', "EthanEwing_slowmo_PhilippinesPro.mp4", 'gh:videos-5000-g/7703373990508776734', '2026-12-31T17:03:00.000Z', true, true],
+  ['p_cat_20261231_k3386', 'scorpesportes', "Which one is your favorite? qual o seu preferido? ‍", 'gh:videos-5000-g/7294003502722927902', '2026-12-31T17:02:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -5457,6 +5506,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_50', CATEGORY_SEED_POSTS_50],
   ['categorySeed5000_51', CATEGORY_SEED_POSTS_51],
   ['categorySeed5000_52', CATEGORY_SEED_POSTS_52],
+  ['categorySeed5000_53', CATEGORY_SEED_POSTS_53],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -7233,7 +7283,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 111, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 112, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length });
       if (path === '/api/geo') return send(200, { countryCode: 'BR', language: 'pt-BR' });
       /* v62: visualizacao conta 1x por conta logada ou sessao
          anonima (cliente manda post >=50% na tela por 800ms).
