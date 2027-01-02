@@ -7164,6 +7164,11 @@ const CATEGORY_SEED_POSTS_69 = [
   ['p_cat_20270102_k05048', 'scorpbrasil', "Giovana Cordeiro prestigiou a final do “Dança dos Famosos”, na Globo,", 'gh:videos-13k-001/7719150283636477205', '2027-01-02T18:28:00.000Z', true, true],
   ['p_cat_20270102_k05049', 'scorpbrasil', "Davi Brito decepcionou após o BBB 24? Dieguinho opina: “Não soube tra", 'gh:videos-13k-001/7721867555870133505', '2027-01-02T18:27:00.000Z', true, true],
 ];
+// v82+ meta 13k (31/12): 2 shortsOnly.
+const CATEGORY_SEED_POSTS_70 = [
+  ['p_cat_20270102_k05050', 'scorpbrasil', "Te amo gata Huck", 'gh:videos-13k-001/7704071895754296583', '2027-01-02T18:47:00.000Z', true, true],
+  ['p_cat_20270102_k05051', 'scorpbrasil', "O mocinho de Terra e Paixão vai se revelar um belo vilão!", 'gh:videos-13k-001/7247706696099843333', '2027-01-02T18:46:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -7234,6 +7239,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_67', CATEGORY_SEED_POSTS_67],
   ['categorySeed13k_68', CATEGORY_SEED_POSTS_68],
   ['categorySeed13k_69', CATEGORY_SEED_POSTS_69],
+  ['categorySeed13k_70', CATEGORY_SEED_POSTS_70],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -9211,7 +9217,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 137, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null, loadError: this.loadError || null, restoredFromLegacy: !!this.restoredFromLegacy,
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 138, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null, loadError: this.loadError || null, restoredFromLegacy: !!this.restoredFromLegacy,
           ...(url.searchParams.get('dbSizes') ? { topUploads: Object.entries(db.uploads||{})
             .map(([id,u])=>({id,type:u.type,size:u.size,room:!!u.roomId}))
             .sort((a,b)=>b.size-a.size).slice(0,15),
