@@ -7113,6 +7113,35 @@ const CATEGORY_SEED_POSTS_67 = [
   ['p_cat_20261231_k5003', 'scorpgames', "Sacy lúcido ou lunático?", 'gh:videos-5000-j/7693668114403282189', '2027-01-01T23:26:00.000Z', true, true],
   ['p_cat_20261231_k5004', 'scorpgames', "Calma Brabox, ta indo onde pai? kkkkkkkk", 'gh:videos-5000-j/7716604356933602568', '2027-01-01T23:25:00.000Z', true, true],
 ];
+// v82+ meta 13k (31/12): 26 shortsOnly.
+const CATEGORY_SEED_POSTS_68 = [
+  ['p_cat_20270102_k05005', 'scorpmusica', "Ahhhh", 'gh:videos-13k-001/7685387881761770759', '2027-01-02T18:25:00.000Z', true, true],
+  ['p_cat_20270102_k05006', 'scorpbrasil', "Bom dia", 'gh:videos-13k-001/7717716125836070165', '2027-01-02T18:24:00.000Z', true, true],
+  ['p_cat_20270102_k05007', 'scorpmusica', "Kkkk", 'gh:videos-13k-001/7671695513892179208', '2027-01-02T18:23:00.000Z', true, true],
+  ['p_cat_20270102_k05008', 'scorpmusica', "Voltei", 'gh:videos-13k-001/7717374049633963284', '2027-01-02T18:22:00.000Z', true, true],
+  ['p_cat_20270102_k05009', 'scorpmusica', "EQUILIBRIVM II já disponível em todas as plataformas", 'gh:videos-13k-001/7665894501151427848', '2027-01-02T18:21:00.000Z', true, true],
+  ['p_cat_20270102_k05010', 'scorpbrasil', "Misericórdia bruna tá doida é", 'gh:videos-13k-001/7533363187287149830', '2027-01-02T18:20:00.000Z', true, true],
+  ['p_cat_20270102_k05011', 'scorpmusica', "SAIUUUU “Além do Registro”, meu novo EP, já está disponível em todo", 'gh:videos-13k-001/7707072089487936789', '2027-01-02T18:19:00.000Z', true, true],
+  ['p_cat_20270102_k05012', 'scorpmusica', "Vamo fazer o buggy subir pra gente cantar assim: tô de topdezz", 'gh:videos-13k-001/7725651105610321170', '2027-01-02T18:18:00.000Z', true, true],
+  ['p_cat_20270102_k05013', 'scorpmusica', "Não posso mais alimentar a esse amor tão louco , que sufoco ‍", 'gh:videos-13k-001/7722249146849086727', '2027-01-02T18:17:00.000Z', true, true],
+  ['p_cat_20270102_k05014', 'scorpbrasil', "Alguém entendeu alguma coisa? Ib: minions", 'gh:videos-13k-001/7667313870498827527', '2027-01-02T18:16:00.000Z', true, true],
+  ['p_cat_20270102_k05015', 'scorpbrasil', "Quem editou isso? Sério…", 'gh:videos-13k-001/7717386525813640455', '2027-01-02T18:15:00.000Z', true, true],
+  ['p_cat_20270102_k05016', 'scorpbrasil', "Virginia Fonseca não perdeu a oportunidade de brincar com o novo visu", 'gh:videos-13k-001/7721892985788435720', '2027-01-02T18:14:00.000Z', true, true],
+  ['p_cat_20270102_k05017', 'scorpbrasil', "A opinião dos outros muda o tempo todo. O que importa é você saber qu", 'gh:videos-13k-001/7677994927183138064', '2027-01-02T18:13:00.000Z', true, true],
+  ['p_cat_20270102_k05018', 'scorpbrasil', "O ano está chegando ao fim e sempre vale a pena olhar para trás e rec", 'gh:videos-13k-001/7722162534479973640', '2027-01-02T18:12:00.000Z', true, true],
+  ['p_cat_20270102_k05019', 'scorpbrasil', "Às vezes, são as pequenas atitudes que dizem muito sobre alguém. Um g", 'gh:videos-13k-001/7719531277665307912', '2027-01-02T18:11:00.000Z', true, true],
+  ['p_cat_20270102_k05020', 'scorpbrasil', "Hoje no com a maravilhosa Maju Coutinho. Foi muito espec", 'gh:videos-13k-001/7716210525490711816', '2027-01-02T18:10:00.000Z', true, true],
+  ['p_cat_20270102_k05021', 'scorpbrasil', "Mamãe toda soltinha, com as perninhas às 10 pras 2! E cada dia ma", 'gh:videos-13k-001/7709600196811934983', '2027-01-02T18:09:00.000Z', true, true],
+  ['p_cat_20270102_k05022', 'scorpbrasil', "FÃS DE ANIME, CHEGOU A NOSSA HORA! LiSA, dona de sucessos como ‘G", 'gh:videos-13k-001/7720665002700508437', '2027-01-02T18:08:00.000Z', true, true],
+  ['p_cat_20270102_k05023', 'scorpbrasil', "Jojo Todynho foi sincerona no", 'gh:videos-13k-001/7719522663349210374', '2027-01-02T18:07:00.000Z', true, true],
+  ['p_cat_20270102_k05024', 'scorpbrasil', "ISSO não DEVERIA FUNCIONAR! Como uma peça de plástico consegue subir", 'gh:videos-13k-001/7641670277537074453', '2027-01-02T18:06:00.000Z', true, true],
+  ['p_cat_20270102_k05025', 'scorpbrasil', "Neymar Jr. chegou ao velório do goleiro Diógenes Vinicius da Silva, d", 'gh:videos-13k-001/7725888755650809094', '2027-01-02T18:05:00.000Z', true, true],
+  ['p_cat_20270102_k05026', 'scorpbrasil', "CADÊ MEU MORENO ACAJU?” Virginia Fonseca ( arrancou risa", 'gh:videos-13k-001/7722078250083667221', '2027-01-02T18:04:00.000Z', true, true],
+  ['p_cat_20270102_k05027', 'scorpbrasil', "Cristiano Ronaldo está cada vez mais perto do milésimo gol na carreir", 'gh:videos-13k-001/7724788480085101844', '2027-01-02T18:03:00.000Z', true, true],
+  ['p_cat_20270102_k05028', 'scorpbrasil', "A comemoração de 20 anos da Clínica Viotto aconteceu nesta sexta-feir", 'gh:videos-13k-001/7721116323002060040', '2027-01-02T18:02:00.000Z', true, true],
+  ['p_cat_20270102_k05029', 'scorpbrasil', "Apresentadores do TV Fama mandam mensagem especial Quer ver o program", 'gh:videos-13k-001/7725541702915607809', '2027-01-02T18:01:00.000Z', true, true],
+  ['p_cat_20270102_k05030', 'scorpbrasil', "Olha quem chegou macetando no look", 'gh:videos-13k-001/7334560544734596357', '2027-01-02T18:00:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -7181,6 +7210,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_65', CATEGORY_SEED_POSTS_65],
   ['categorySeed5000_66', CATEGORY_SEED_POSTS_66],
   ['categorySeed5000_67', CATEGORY_SEED_POSTS_67],
+  ['categorySeed13k_68', CATEGORY_SEED_POSTS_68],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -9153,7 +9183,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 135, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null, loadError: this.loadError || null, restoredFromLegacy: !!this.restoredFromLegacy,
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 136, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null, loadError: this.loadError || null, restoredFromLegacy: !!this.restoredFromLegacy,
           ...(url.searchParams.get('dbSizes') ? { topUploads: Object.entries(db.uploads||{})
             .map(([id,u])=>({id,type:u.type,size:u.size,room:!!u.roomId}))
             .sort((a,b)=>b.size-a.size).slice(0,15),
