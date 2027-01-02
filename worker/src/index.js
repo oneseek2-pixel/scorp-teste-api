@@ -7142,6 +7142,28 @@ const CATEGORY_SEED_POSTS_68 = [
   ['p_cat_20270102_k05029', 'scorpbrasil', "Apresentadores do TV Fama mandam mensagem especial Quer ver o program", 'gh:videos-13k-001/7725541702915607809', '2027-01-02T18:01:00.000Z', true, true],
   ['p_cat_20270102_k05030', 'scorpbrasil', "Olha quem chegou macetando no look", 'gh:videos-13k-001/7334560544734596357', '2027-01-02T18:00:00.000Z', true, true],
 ];
+// v82+ meta 13k (31/12): 19 shortsOnly.
+const CATEGORY_SEED_POSTS_69 = [
+  ['p_cat_20270102_k05031', 'scorpbrasil', "Deixe os seus interesses virem até você. Sua próxima descoberta te es", 'gh:videos-13k-001/7693948711176506625', '2027-01-02T18:45:00.000Z', true, true],
+  ['p_cat_20270102_k05032', 'scorpmusica', "Eu vou te fazer de PICOLÉ", 'gh:videos-13k-001/7718563315441569030', '2027-01-02T18:44:00.000Z', true, true],
+  ['p_cat_20270102_k05033', 'scorpmusica', "Nothing compares to Brazilian Carnival energy!! Salvador - BA", 'gh:videos-13k-001/7607302479998455060', '2027-01-02T18:43:00.000Z', true, true],
+  ['p_cat_20270102_k05034', 'scorpmusica', "Agora sim, bbzada! 'Bala Alojada' é o nome dessa pancada que já está", 'gh:videos-13k-001/7655491082997763349', '2027-01-02T18:42:00.000Z', true, true],
+  ['p_cat_20270102_k05035', 'scorpmusica', "Faz o L 1 ⃣3 ⃣ o bem venceu", 'gh:videos-13k-001/7700767035130645781', '2027-01-02T18:41:00.000Z', true, true],
+  ['p_cat_20270102_k05036', 'scorpbrasil', "Eita! Maria Lina encontra notícias sobre a acusação de bigamia cont", 'gh:videos-13k-001/7723364235786456328', '2027-01-02T18:40:00.000Z', true, true],
+  ['p_cat_20270102_k05037', 'scorpmemes', "Não sou obrigado a saber tudo também…", 'gh:videos-13k-001/7699170681921096978', '2027-01-02T18:39:00.000Z', true, true],
+  ['p_cat_20270102_k05038', 'scorpmemes', "Uma pessoa que desviou muito dinheiro pode ser chamada sim de bandido", 'gh:videos-13k-001/7702816204599168276', '2027-01-02T18:38:00.000Z', true, true],
+  ['p_cat_20270102_k05039', 'scorpmemes', "The off the king", 'gh:videos-13k-001/7504685444030860599', '2027-01-02T18:37:00.000Z', true, true],
+  ['p_cat_20270102_k05040', 'scorpmemes', "TOUR PESTE BRANCA 31/08 Novo Hamburgo 01/09 Bento Gonçalves 02/09", 'gh:videos-13k-001/7270174982435507462', '2027-01-02T18:36:00.000Z', true, true],
+  ['p_cat_20270102_k05041', 'scorpcinema', "The plot twist is insane at the end", 'gh:videos-13k-001/7616752180967591198', '2027-01-02T18:35:00.000Z', true, true],
+  ['p_cat_20270102_k05042', 'scorpcinema', "Parte 3 disputa por abacarete", 'gh:videos-13k-001/7630164150936800532', '2027-01-02T18:34:00.000Z', true, true],
+  ['p_cat_20270102_k05043', 'scorpbrasil', "Beak performance Great spotted woodpeckers hammer trees at 40 strik", 'gh:videos-13k-001/7689503647461297440', '2027-01-02T18:33:00.000Z', true, true],
+  ['p_cat_20270102_k05044', 'scorpcinema', "Não desacredita, não, raulzada", 'gh:videos-13k-001/7724820827950058804', '2027-01-02T18:32:00.000Z', true, true],
+  ['p_cat_20270102_k05045', 'scorpmemes', "Gatinho DEVEDOR", 'gh:videos-13k-001/7503558545988701495', '2027-01-02T18:31:00.000Z', true, true],
+  ['p_cat_20270102_k05046', 'scorpcinema', "2005 x 2027! O Aslan de “Nárnia: O Sobrinho do Mago” chegou com uma", 'gh:videos-13k-001/7719909785776229652', '2027-01-02T18:30:00.000Z', true, true],
+  ['p_cat_20270102_k05047', 'scorpbrasil', "A different kind of cute!", 'gh:videos-13k-001/7706248366501498126', '2027-01-02T18:29:00.000Z', true, true],
+  ['p_cat_20270102_k05048', 'scorpbrasil', "Giovana Cordeiro prestigiou a final do “Dança dos Famosos”, na Globo,", 'gh:videos-13k-001/7719150283636477205', '2027-01-02T18:28:00.000Z', true, true],
+  ['p_cat_20270102_k05049', 'scorpbrasil', "Davi Brito decepcionou após o BBB 24? Dieguinho opina: “Não soube tra", 'gh:videos-13k-001/7721867555870133505', '2027-01-02T18:27:00.000Z', true, true],
+];
 const CATEGORY_SEED_BATCHES = [
   ['categorySeed20261230', CATEGORY_SEED_POSTS],
   ['categorySeed20261230b', CATEGORY_SEED_POSTS_2],
@@ -7211,6 +7233,7 @@ const CATEGORY_SEED_BATCHES = [
   ['categorySeed5000_66', CATEGORY_SEED_POSTS_66],
   ['categorySeed5000_67', CATEGORY_SEED_POSTS_67],
   ['categorySeed13k_68', CATEGORY_SEED_POSTS_68],
+  ['categorySeed13k_69', CATEGORY_SEED_POSTS_69],
 ];
 /* v82 (meta 5.000 videos): post seed de categoria e VIRTUAL.
    Antes cada lote entrava em db.state.posts e o banco inteiro
@@ -7275,9 +7298,14 @@ export function seedPostFromTuple(db, tuple) {
   // v82+: 'gh:<tag>/<sourceId>' expande p/ release do GitHub
   // (video .mp4 + poster .jpg) sem inflar o bundle com URL longa.
   let url = rawUrl, poster = null;
-  if (typeof rawUrl === 'string' && rawUrl.startsWith('gh:')) {
-    const base = 'https://github.com/oneseek2-pixel/scorp-rn' +
-      '/releases/download/' + rawUrl.slice(3);
+  const ghM = typeof rawUrl === 'string' &&
+    /^gh([2-5])?:/.exec(rawUrl);
+  if (ghM) {
+    // Bancos de midia (02/01): gh: = scorp-rn, gh2:/gh3:/gh4:/gh5:
+    // = scorp-videos-2..5, distribuindo os 13k HQ entre 5 repos.
+    const repo = ghM[1] ? 'scorp-videos-' + ghM[1] : 'scorp-rn';
+    const base = 'https://github.com/oneseek2-pixel/' + repo +
+      '/releases/download/' + rawUrl.slice(ghM[0].length);
     url = base + '.mp4';
     if (hasPoster) poster = base + '.jpg';
   }
@@ -9183,7 +9211,7 @@ export class ScorpState {
     try {
       const me = await this.authUser(req);
       if (path === '/api/health')
-        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 136, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null, loadError: this.loadError || null, restoredFromLegacy: !!this.restoredFromLegacy,
+        return send(200, { ok: true, status: 'test-environment', disposable: false, version: 137, epoch: DB_EPOCH, persistence: 'cloudflare-durable-object', persistenceConfigured: true, persistent: true, persistError: this.persistError, lastPersistAt: this.lastPersistAt, users: db.accounts.length, posts: this.postsCount(), shorts: this.shortsCount(), dbPosts: db.state.posts.length, dbBytes: this.dbBytes || null, uploads: Object.keys(db.uploads || {}).length, uploadsBytes: Object.values(db.uploads || {}).reduce((n,u)=>n+(u.size||0),0), cleanupFreed: this.cleanupFreed || 0, cleanupRemaining: this.cleanupRemaining ?? null, loadError: this.loadError || null, restoredFromLegacy: !!this.restoredFromLegacy,
           ...(url.searchParams.get('dbSizes') ? { topUploads: Object.entries(db.uploads||{})
             .map(([id,u])=>({id,type:u.type,size:u.size,room:!!u.roomId}))
             .sort((a,b)=>b.size-a.size).slice(0,15),
